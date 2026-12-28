@@ -206,6 +206,67 @@ export async function saveTransactionAction(
   return { ok: true };
 }
 
+export async function saveBreakdownItemAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const user = await requireUser();
+  const id = text(formData, "id");
+  const transactionId = text(formData, "transaction_id");
+  const kind = text(formData, "kind");
+  const description = text(formData, "description");
+  const amount = parseAmountToCents(formData.get("amount"));
+  let categoryId = text(formData, "category_id");
+
+  if (kind !== "earning" && kind !== "deduction") return fail("Tipo de item inválido.");
+  if (!transactionId) return fail("Lançamento não informado.");
+  if (description.length < 1 || description.length > 120) return fail("Informe uma descrição.");
+  if (!Number.isFinite(amount) || amount <= 0) return fail("Informe um valor maior que zero.");
+
+  const txRows = await sql`
+    SELECT id FROM transactions
+    WHERE id = ${transactionId} AND user_id = ${user.id} AND type = 'income'
+    LIMIT 1`;
+  if (txRows.length === 0) return fail("Receita não encontrada.");
+
+  if (kind === "deduction" && categoryId) {
+    const categoryRows = await sql`
+      SELECT id FROM categories
+      WHERE id = ${categoryId} AND user_id = ${user.id} AND kind = 'expense'
+      LIMIT 1`;
+    if (categoryRows.length === 0) return fail("Categoria de desconto inválida.");
+  } else {
+    categoryId = "";
+  }
+  const categoryValue = kind === "deduction" && categoryId ? categoryId : null;
+
+  if (id) {
+    const rows = await sql`
+      UPDATE transaction_breakdown_items
+      SET kind = ${kind}, description = ${description}, amount_cents = ${amount},
+          category_id = ${categoryValue}
+      WHERE id = ${id} AND user_id = ${user.id} AND transaction_id = ${transactionId}
+      RETURNING id`;
+    if (rows.length === 0) return fail("Item não encontrado.");
+  } else {
+    await sql`
+      INSERT INTO transaction_breakdown_items
+        (user_id, transaction_id, kind, description, amount_cents, category_id)
+      VALUES (${user.id}, ${transactionId}, ${kind}, ${description}, ${amount}, ${categoryValue})`;
+  }
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export async function deleteBreakdownItemAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const id = text(formData, "id");
+  await sql`
+    DELETE FROM transaction_breakdown_items
+    WHERE id = ${id} AND user_id = ${user.id}`;
+  revalidatePath("/", "layout");
+}
+
 async function reconcileCardInvoicePayments(userId: string): Promise<void> {
   const invoices = await sql`
     SELECT id, account_id, to_char(due_date, 'YYYY-MM-DD') AS due_date, total_cents

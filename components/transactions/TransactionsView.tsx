@@ -6,11 +6,12 @@ import { deleteTransactionAction } from "@/app/finance-actions";
 import { MonthPicker } from "@/components/MonthPicker";
 import { DeleteButton, Modal } from "@/components/ui";
 import { ImportModal } from "@/components/transactions/ImportModal";
+import { TransactionBreakdownModal } from "@/components/transactions/TransactionBreakdownModal";
 import { TransactionForm } from "@/components/transactions/TransactionForm";
 import { formatBRL, formatDateBR } from "@/lib/format";
 import { splitDescriptionDetails } from "@/lib/import-parse";
 import { RECURRENCE_LABELS } from "@/lib/types";
-import type { Account, Category, Transaction } from "@/lib/types";
+import type { Account, Category, Transaction, TransactionBreakdownItem } from "@/lib/types";
 import type { CategoryHistory } from "@/lib/data";
 
 export type TransactionFiltersUI = {
@@ -39,6 +40,7 @@ export function TransactionsView({
   accounts,
   categories,
   categoryHistory,
+  breakdownByTxId = {},
   openNew = false,
 }: {
   month: string;
@@ -47,6 +49,7 @@ export function TransactionsView({
   accounts: Account[];
   categories: Category[];
   categoryHistory?: CategoryHistory;
+  breakdownByTxId?: Record<string, TransactionBreakdownItem[]>;
   openNew?: boolean;
 }) {
   const router = useRouter();
@@ -54,9 +57,11 @@ export function TransactionsView({
   const [createOpen, setCreateOpen] = useState(openNew);
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
+  const [breakdownTx, setBreakdownTx] = useState<Transaction | null>(null);
   const closeCreate = useCallback(() => setCreateOpen(false), []);
   const closeImport = useCallback(() => setImportOpen(false), []);
   const closeEdit = useCallback(() => setEditing(null), []);
+  const closeBreakdown = useCallback(() => setBreakdownTx(null), []);
 
   function pushFilters(next: Partial<TransactionFiltersUI>) {
     const merged = { ...filters, ...next };
@@ -242,6 +247,14 @@ export function TransactionsView({
                           ↻ {RECURRENCE_LABELS[tx.recurrence]}
                         </span>
                       )}
+                      {positive && breakdownByTxId[tx.id]?.length > 0 && (
+                        <span
+                          title="Receita detalhada com proventos e descontos"
+                          className="inline-flex shrink-0 items-center rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700"
+                        >
+                          Detalhada
+                        </span>
+                      )}
                     </p>
                     <p className="truncate text-xs text-slate-500">
                       {tx.account_name}
@@ -263,6 +276,16 @@ export function TransactionsView({
                     {formatBRL(tx.amount_cents)}
                   </span>
                   <div className="flex shrink-0 items-center gap-1.5">
+                    {positive && (
+                      <button
+                        type="button"
+                        onClick={() => setBreakdownTx(tx)}
+                        className="btn-secondary btn-sm"
+                        title="Detalhar proventos e descontos desta receita"
+                      >
+                        Detalhar
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setEditing(tx)}
@@ -303,6 +326,14 @@ export function TransactionsView({
           defaultAccountId={filters.account}
         />
       )}
+
+      <TransactionBreakdownModal
+        open={breakdownTx !== null}
+        onClose={closeBreakdown}
+        tx={breakdownTx}
+        items={breakdownTx ? breakdownByTxId[breakdownTx.id] ?? [] : []}
+        categories={categories}
+      />
 
       <Modal open={editing !== null} onClose={closeEdit} title="Editar lançamento" wide>
         {editing && (

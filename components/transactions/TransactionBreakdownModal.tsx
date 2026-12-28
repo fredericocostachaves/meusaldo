@@ -1,0 +1,297 @@
+"use client";
+
+import { useActionState, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  deleteBreakdownItemAction,
+  saveBreakdownItemAction,
+} from "@/app/finance-actions";
+import { DeleteButton, FormError, Modal, SubmitButton } from "@/components/ui";
+import { formatBRL } from "@/lib/format";
+import type {
+  ActionState,
+  BreakdownKind,
+  Category,
+  Transaction,
+  TransactionBreakdownItem,
+} from "@/lib/types";
+
+const initial: ActionState = {};
+
+export function TransactionBreakdownModal({
+  open,
+  onClose,
+  tx,
+  items,
+  categories,
+}: {
+  open: boolean;
+  onClose: () => void;
+  tx: Transaction | null;
+  items: TransactionBreakdownItem[];
+  categories: Category[];
+}) {
+  const router = useRouter();
+  const [state, formAction] = useActionState(saveBreakdownItemAction, initial);
+  const [kind, setKind] = useState<BreakdownKind>("deduction");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [description, setDescription] = useState("");
+  const [amount, setAmount] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+
+  useEffect(() => {
+    if (state.ok) {
+      router.refresh();
+      setEditingId(null);
+      setDescription("");
+      setAmount("");
+      setCategoryId("");
+    }
+  }, [state, router]);
+
+  useEffect(() => {
+    if (!open) {
+      setEditingId(null);
+      setDescription("");
+      setAmount("");
+      setCategoryId("");
+      setKind("deduction");
+    }
+  }, [open]);
+
+  if (!tx) return null;
+
+  const earnings = items.filter((item) => item.kind === "earning");
+  const deductions = items.filter((item) => item.kind === "deduction");
+  const earningsTotal = earnings.reduce((sum, item) => sum + item.amount_cents, 0);
+  const deductionsTotal = deductions.reduce((sum, item) => sum + item.amount_cents, 0);
+  const computedNet = earningsTotal - deductionsTotal;
+  const hasBreakdown = items.length > 0;
+  const difference = computedNet - tx.amount_cents;
+  const deductionPct =
+    earningsTotal > 0
+      ? Math.round((deductionsTotal / earningsTotal) * 100)
+      : tx.amount_cents + deductionsTotal > 0
+        ? Math.round((deductionsTotal / (tx.amount_cents + deductionsTotal)) * 100)
+        : 0;
+  const expenseCategories = categories.filter((c) => c.kind === "expense");
+
+  function startEdit(item: TransactionBreakdownItem) {
+    setEditingId(item.id);
+    setKind(item.kind);
+    setDescription(item.description);
+    setAmount((item.amount_cents / 100).toFixed(2).replace(".", ","));
+    setCategoryId(item.category_id ?? "");
+  }
+
+  function resetForm() {
+    setEditingId(null);
+    setDescription("");
+    setAmount("");
+    setCategoryId("");
+    setKind("deduction");
+  }
+
+  return (
+    <Modal open={open} onClose={onClose} title="Detalhar receita" wide>
+      <div className="space-y-4">
+        <div className="rounded-xl bg-slate-50 px-4 py-3 text-sm">
+          <p className="font-semibold text-slate-800">{tx.description}</p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            {tx.account_name}
+            {tx.category_name ? ` · ${tx.category_name}` : ""}
+          </p>
+          <p className="mt-2 text-xs text-slate-600">
+            Valor creditado: <strong className="text-slate-900">{formatBRL(tx.amount_cents)}</strong>
+          </p>
+        </div>
+
+        {hasBreakdown && (
+          <div className="grid gap-2 sm:grid-cols-4">
+            <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">Proventos</p>
+              <p className="mt-1 text-lg font-bold text-emerald-700">{formatBRL(earningsTotal)}</p>
+            </div>
+            <div className="rounded-xl border border-rose-100 bg-rose-50 px-3 py-2.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-rose-700">Descontos</p>
+              <p className="mt-1 text-lg font-bold text-rose-700">{formatBRL(deductionsTotal)}</p>
+              <p className="text-[11px] text-rose-600">{deductionPct}% dos proventos</p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Líquido calculado</p>
+              <p className={`mt-1 text-lg font-bold ${difference === 0 ? "text-slate-900" : "text-amber-700"}`}>
+                {hasBreakdown ? formatBRL(computedNet) : "—"}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Diferença</p>
+              <p className={`mt-1 text-lg font-bold ${difference === 0 ? "text-slate-900" : "text-amber-700"}`}>
+                {hasBreakdown ? formatBRL(difference) : "—"}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {hasBreakdown && (
+          <div className="space-y-1">
+            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+              {earningsTotal > 0 && (
+                <>
+                  <div
+                    className="bg-emerald-500"
+                    style={{ width: `${Math.max(0, ((earningsTotal - deductionsTotal) / earningsTotal) * 100)}%` }}
+                  />
+                  <div
+                    className="bg-rose-400"
+                    style={{ width: `${Math.min(100, (deductionsTotal / earningsTotal) * 100)}%` }}
+                  />
+                </>
+              )}
+            </div>
+            {difference !== 0 && (
+              <p className="text-xs text-amber-700">
+                A soma dos componentes difere do valor creditado. Ajuste os itens para refletir a composição real da receita.
+              </p>
+            )}
+          </div>
+        )}
+
+        {hasBreakdown ? (
+          <div className="space-y-3">
+            {earnings.length > 0 && (
+              <div>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-emerald-700">Proventos</p>
+                <ul className="space-y-1.5">
+                  {earnings.map((item) => (
+                    <li key={item.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                      <span className="min-w-0 break-words text-slate-700">{item.description}</span>
+                      <span className="shrink-0 font-semibold text-emerald-700">+{formatBRL(item.amount_cents)}</span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button type="button" onClick={() => startEdit(item)} className="btn-secondary btn-sm">Editar</button>
+                        <DeleteButton
+                          action={deleteBreakdownItemAction}
+                          id={item.id}
+                          confirmText={`Excluir o item "${item.description}"?`}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {deductions.length > 0 && (
+              <div>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-rose-700">Descontos</p>
+                <ul className="space-y-1.5">
+                  {deductions.map((item) => (
+                    <li key={item.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                      <div className="min-w-0">
+                        <p className="break-words text-slate-700">{item.description}</p>
+                        {item.category_name && (
+                          <p className="text-xs text-slate-500">{item.category_name}</p>
+                        )}
+                      </div>
+                      <span className="shrink-0 font-semibold text-rose-700">−{formatBRL(item.amount_cents)}</span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button type="button" onClick={() => startEdit(item)} className="btn-secondary btn-sm">Editar</button>
+                        <DeleteButton
+                          action={deleteBreakdownItemAction}
+                          id={item.id}
+                          confirmText={`Excluir o item "${item.description}"?`}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+            Nenhum detalhamento ainda. Adicione proventos e descontos para entender o que reduz o valor líquido.
+          </p>
+        )}
+
+        <form action={formAction} className="space-y-3 rounded-xl border border-slate-200 p-4">
+          {editingId && <input type="hidden" name="id" value={editingId} />}
+          <input type="hidden" name="transaction_id" value={tx.id} />
+          <input type="hidden" name="kind" value={kind} />
+          <FormError error={state.error} />
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setKind("earning")}
+              className={`cursor-pointer rounded-lg px-2 py-2 text-sm font-semibold transition ${
+                kind === "earning" ? "bg-emerald-500 text-white shadow-sm" : "text-slate-600 hover:bg-white/70"
+              }`}
+            >
+              Provento
+            </button>
+            <button
+              type="button"
+              onClick={() => setKind("deduction")}
+              className={`cursor-pointer rounded-lg px-2 py-2 text-sm font-semibold transition ${
+                kind === "deduction" ? "bg-rose-500 text-white shadow-sm" : "text-slate-600 hover:bg-white/70"
+              }`}
+            >
+              Desconto
+            </button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_140px]">
+            <div>
+              <label className="label" htmlFor="breakdown-description">Descrição</label>
+              <input
+                id="breakdown-description"
+                name="description"
+                required
+                maxLength={120}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder={kind === "earning" ? "Ex.: Salário base" : "Ex.: INSS"}
+                className="input"
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="breakdown-amount">Valor (R$)</label>
+              <input
+                id="breakdown-amount"
+                name="amount"
+                required
+                inputMode="decimal"
+                placeholder="0,00"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                className="input"
+              />
+            </div>
+          </div>
+          {kind === "deduction" && (
+            <div>
+              <label className="label" htmlFor="breakdown-category">Categoria do desconto</label>
+              <select
+                id="breakdown-category"
+                name="category_id"
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="input"
+              >
+                <option value="">Sem categoria</option>
+                {expenseCategories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            {editingId && (
+              <button type="button" onClick={resetForm} className="btn-secondary text-sm">Cancelar edição</button>
+            )}
+            <SubmitButton className="btn-primary text-sm">
+              {editingId ? "Salvar item" : "Adicionar item"}
+            </SubmitButton>
+          </div>
+        </form>
+      </div>
+    </Modal>
+  );
+}

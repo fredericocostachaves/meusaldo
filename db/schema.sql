@@ -91,6 +91,20 @@ CREATE TABLE IF NOT EXISTS credit_card_invoices (
 ALTER TABLE credit_card_invoices
   ADD COLUMN IF NOT EXISTS payment_transaction_id uuid REFERENCES transactions(id) ON DELETE SET NULL;
 
+CREATE TABLE IF NOT EXISTS transaction_breakdown_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  transaction_id uuid NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('earning', 'deduction')),
+  description text NOT NULL,
+  amount_cents bigint NOT NULL CHECK (amount_cents > 0),
+  category_id uuid REFERENCES categories(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS transaction_breakdown_items_tx_idx
+  ON transaction_breakdown_items (transaction_id);
+
 CREATE TABLE IF NOT EXISTS budgets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -9,8 +9,10 @@ import type {
   CategoryTotal,
   Goal,
   MonthPoint,
+  BreakdownKind,
   RecurrenceFrequency,
   Transaction,
+  TransactionBreakdownItem,
   TxType,
 } from "./types";
 
@@ -257,6 +259,27 @@ export async function getTransactions(
     transfer_account_id: r.transfer_account_id ? String(r.transfer_account_id) : null,
     transfer_account_name: (r.transfer_account_name as string | null) ?? null,
     recurrence: (r.recurrence as Transaction["recurrence"]) ?? null,
+  }));
+}
+
+export async function getTransactionBreakdownItems(
+  userId: string,
+): Promise<TransactionBreakdownItem[]> {
+  const rows = await sql`
+    SELECT b.id, b.transaction_id, b.kind, b.description, b.amount_cents,
+      b.category_id, c.name AS category_name
+    FROM transaction_breakdown_items b
+    LEFT JOIN categories c ON c.id = b.category_id
+    WHERE b.user_id = ${userId}
+    ORDER BY b.kind DESC, b.created_at ASC`;
+  return rows.map((r) => ({
+    id: String(r.id),
+    transaction_id: String(r.transaction_id),
+    kind: r.kind as BreakdownKind,
+    description: String(r.description),
+    amount_cents: n(r.amount_cents),
+    category_id: r.category_id ? String(r.category_id) : null,
+    category_name: (r.category_name as string | null) ?? null,
   }));
 }
 

@@ -5,6 +5,7 @@ import {
   getAccounts,
   getCategories,
   getCategoryHistory,
+  getTransactionBreakdownItems,
   getTransactions,
 } from "@/lib/data";
 import { currentMonth, isValidMonth } from "@/lib/format";
@@ -58,15 +59,22 @@ export default async function TransactionsPage({
         ? categoryId
         : "";
 
-  const transactions = await getTransactions(user.id, {
-    month,
-    type,
-    accountId: validAccount || undefined,
-    categoryId: validCategory || undefined,
-    q: q || undefined,
-    sort,
-    dir,
-  });
+  const [transactions, breakdownItems] = await Promise.all([
+    getTransactions(user.id, {
+      month,
+      type,
+      accountId: validAccount || undefined,
+      categoryId: validCategory || undefined,
+      q: q || undefined,
+      sort,
+      dir,
+    }),
+    getTransactionBreakdownItems(user.id),
+  ]);
+  const breakdownByTxId: Record<string, typeof breakdownItems> = {};
+  for (const item of breakdownItems) {
+    (breakdownByTxId[item.transaction_id] ??= []).push(item);
+  }
 
   return (
     <TransactionsView
@@ -76,6 +84,7 @@ export default async function TransactionsPage({
       accounts={accounts}
       categories={categories}
       categoryHistory={categoryHistory}
+      breakdownByTxId={breakdownByTxId}
       openNew={first("new") === "1"}
     />
   );

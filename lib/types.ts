@@ -73,6 +73,18 @@ export type Transaction = {
   recurrence: RecurrenceFrequency | null;
 };
 
+export type BreakdownKind = "earning" | "deduction";
+
+export type TransactionBreakdownItem = {
+  id: string;
+  transaction_id: string;
+  kind: BreakdownKind;
+  description: string;
+  amount_cents: number;
+  category_id: string | null;
+  category_name: string | null;
+};
+
 export type Budget = {
   id: string;
   category_id: string;
