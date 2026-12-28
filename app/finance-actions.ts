@@ -329,7 +329,7 @@ export async function parsePdfImportAction(
   }
 }
 
-const AI_SUGGESTION_LIMIT = 40;
+const AI_SUGGESTION_LIMIT = 200;
 
 export async function suggestCategoriesAction(
   items: unknown,

@@ -16,7 +16,7 @@ const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const REQUEST_TIMEOUT_MS = 25_000;
 const TAVILY_URL = "https://api.tavily.com/search";
 const TAVILY_TIMEOUT_MS = 15_000;
-const MAX_TAVILY_SEARCHES = 8;
+const MAX_TAVILY_SEARCHES = 200;
 
 const CONFIDENCE_MAP: Record<string, GeminiCategoryResult["confidence"]> = {
   alta: "high",
