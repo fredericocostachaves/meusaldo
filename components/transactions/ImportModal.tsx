@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { importTransactionsAction } from "@/app/finance-actions";
 import { FormError, Modal, SubmitButton } from "@/components/ui";
 import { formatBRL, formatDateBR } from "@/lib/format";
+import { inferCategory } from "@/lib/import-categories";
 import {
   decodeImportFile,
   ImportParseError,
@@ -65,7 +66,10 @@ export function ImportModal({
       const result = parseImportFile(text, file.name);
       setParsed(result);
       setRowCategories(
-        result.transactions.map((tx) => (tx.type === "expense" ? expenseCategoryId : incomeCategoryId)),
+        result.transactions.map((tx) => {
+          const defaultCategory = tx.type === "expense" ? expenseCategoryId : incomeCategoryId;
+          return defaultCategory || inferCategory(tx, categories) || "";
+        }),
       );
     } catch (err) {
       setParseError(
@@ -244,8 +248,8 @@ export function ImportModal({
                 </p>
               )}
               <p className="text-xs text-slate-500">
-                Arquivo selecionado: <span className="font-medium text-slate-700">{fileName}</span>. Defina as categorias
-                padrão ou ajuste item a item na pré-visualização.
+                Arquivo selecionado: <span className="font-medium text-slate-700">{fileName}</span>. As categorias são
+                sugeridas automaticamente pela descrição; defina uma categoria padrão ou ajuste item a item.
               </p>
             </div>
           )}
