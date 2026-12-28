@@ -17,6 +17,9 @@ const REQUEST_TIMEOUT_MS = 25_000;
 const TAVILY_URL = "https://api.tavily.com/search";
 const TAVILY_TIMEOUT_MS = 15_000;
 const MAX_TAVILY_SEARCHES = 200;
+const TAVILY_CONCURRENCY = 5;
+const GEMINI_BATCH_SIZE = 20;
+const GEMINI_CONCURRENCY = 2;
 
 const CONFIDENCE_MAP: Record<string, GeminiCategoryResult["confidence"]> = {
   alta: "high",
@@ -203,6 +206,27 @@ function buildContext(
     .join("\n\n");
 }
 
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const runners = Array.from(
+    { length: Math.min(Math.max(1, limit), items.length) },
+    async () => {
+      while (true) {
+        const index = next++;
+        if (index >= items.length) return;
+        results[index] = await worker(items[index], index);
+      }
+    },
+  );
+  await Promise.all(runners);
+  return results;
+}
+
 export async function suggestCategoriesWithGemini(
   items: GeminiCategoryItem[],
   categories: Category[],
@@ -216,31 +240,61 @@ export async function suggestCategoriesWithGemini(
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   const tavilyKey = process.env.TAVILY_API_KEY;
 
+  let searches: TavilyResult[][] = [];
   if (tavilyKey) {
     const toSearch = items.slice(0, MAX_TAVILY_SEARCHES);
-    const searches = await Promise.all(
-      toSearch.map(async (item) => {
-        const query = `${item.description.replace(/\b\d{1,2}\s+de\s+\d{1,2}\b/gi, "").trim()} ${item.city ?? ""}`
-          .replace(/\s+/g, " ")
-          .trim();
-        return tavilySearch(query, tavilyKey);
-      }),
-    );
-    const context = buildContext(toSearch, searches);
-    const results = await classifyWithGemini(apiKey, model, items, categories, {
-      googleSearch: false,
-      context: context || undefined,
+    searches = await mapWithConcurrency(toSearch, TAVILY_CONCURRENCY, async (item) => {
+      const query = `${item.description.replace(/\b\d{1,2}\s+de\s+\d{1,2}\b/gi, "").trim()} ${item.city ?? ""}`
+        .replace(/\s+/g, " ")
+        .trim();
+      return tavilySearch(query, tavilyKey);
     });
-    return results ?? empty;
   }
 
-  // Sem Tavily: usa busca do Google quando disponível; na camada gratuita, tenta só com o modelo.
-  const withSearch = await classifyWithGemini(apiKey, model, items, categories, {
-    googleSearch: true,
+  // Classifica em lotes para evitar prompts gigantes e respeitar os limites de taxa/tempo.
+  const offsets: number[] = [];
+  for (let offset = 0; offset < items.length; offset += GEMINI_BATCH_SIZE) {
+    offsets.push(offset);
+  }
+  const results: GeminiCategoryResult[] = items.map(() => ({
+    categoryId: null,
+    confidence: "low",
+  }));
+
+  await mapWithConcurrency(offsets, GEMINI_CONCURRENCY, async (offset) => {
+    const chunk = items.slice(offset, offset + GEMINI_BATCH_SIZE);
+    if (tavilyKey) {
+      const chunkSearches = searches.slice(offset, offset + chunk.length);
+      const context = buildContext(chunk, chunkSearches);
+      const batch = await classifyWithGemini(apiKey, model, chunk, categories, {
+        googleSearch: false,
+        context: context || undefined,
+      });
+      if (!batch) return;
+      batch.forEach((result, i) => {
+        results[offset + i] = result;
+      });
+      return;
+    }
+
+    // Sem Tavily: usa busca do Google quando disponível; na camada gratuita, tenta só com o modelo.
+    const withSearch = await classifyWithGemini(apiKey, model, chunk, categories, {
+      googleSearch: true,
+    });
+    if (withSearch) {
+      withSearch.forEach((result, i) => {
+        results[offset + i] = result;
+      });
+      return;
+    }
+    const plain = await classifyWithGemini(apiKey, model, chunk, categories, {
+      googleSearch: false,
+    });
+    if (!plain) return;
+    plain.forEach((result, i) => {
+      results[offset + i] = result;
+    });
   });
-  if (withSearch) return withSearch;
-  const plain = await classifyWithGemini(apiKey, model, items, categories, {
-    googleSearch: false,
-  });
-  return plain ?? empty;
+
+  return results;
 }

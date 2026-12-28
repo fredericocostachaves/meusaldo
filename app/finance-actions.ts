@@ -345,7 +345,7 @@ export async function suggestCategoriesAction(
       description: string;
       city: string | null;
     }[] = [];
-    for (let i = 0; i < items.length && i < 500; i++) {
+    for (let i = 0; i < items.length && i < 5000; i++) {
       const raw = (items[i] ?? {}) as Record<string, unknown>;
       const type = raw.type === "income" ? "income" : raw.type === "expense" ? "expense" : null;
       const city = typeof raw.city === "string" ? raw.city.trim().slice(0, 80) || null : null;
