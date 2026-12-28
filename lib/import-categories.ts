@@ -65,6 +65,8 @@ const KEYWORDS_BY_CATEGORY: Record<string, string[]> = {
     "pilates",
     "musculacao",
     "ifd empreendimentos",
+    "lab life",
+    "lablife",
   ],
   educacao: [
     "escola",
