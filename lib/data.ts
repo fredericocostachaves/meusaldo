@@ -67,6 +67,7 @@ export async function getCategoryHistory(userId: string): Promise<CategoryHistor
     FROM transactions t
     JOIN categories c ON c.id = t.category_id
     WHERE t.user_id = ${userId} AND t.type IN ('income', 'expense')
+      AND t.ignore_for_history = false
     ORDER BY lower(t.description), t.type, t.created_at DESC, t.date DESC
     LIMIT 5000`;
   const history: CategoryHistory = {};

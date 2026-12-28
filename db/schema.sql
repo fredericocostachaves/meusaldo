@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS transactions (
 );
 
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS external_id text;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS ignore_for_history boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS transactions_user_date_idx ON transactions (user_id, date DESC);
 CREATE INDEX IF NOT EXISTS transactions_user_category_idx ON transactions (user_id, category_id);
 CREATE UNIQUE INDEX IF NOT EXISTS transactions_import_dedupe_idx

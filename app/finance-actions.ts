@@ -189,6 +189,7 @@ export async function importTransactionsAction(
     date: string;
     external_id: string;
     category_id: string | null;
+    ignore_for_history: boolean;
   }[] = [];
   for (const item of parsed) {
     const r = item as Record<string, unknown>;
@@ -205,6 +206,7 @@ export async function importTransactionsAction(
         ? providedCategory
         : defaultCategory(type as "income" | "expense");
     const providedId = typeof r.external_id === "string" ? r.external_id.trim().slice(0, 180) : "";
+    const ignoreForHistory = r.ignore_for_history === true;
     const insNumber = Number(r.installment_number);
     const insTotal = Number(r.installment_total);
     const isInstallment =
@@ -233,6 +235,7 @@ export async function importTransactionsAction(
       date,
       external_id: externalId,
       category_id: categoryId,
+      ignore_for_history: ignoreForHistory,
     });
 
     if (isInstallment && insTotal > insNumber) {
@@ -245,6 +248,7 @@ export async function importTransactionsAction(
           date: addMonthsToDate(date, k - insNumber),
           external_id: hashId(futureDescription),
           category_id: categoryId,
+          ignore_for_history: ignoreForHistory,
         });
       }
     }
@@ -271,10 +275,10 @@ export async function importTransactionsAction(
 
   const inserted = await sql.query(
     `INSERT INTO transactions
-       (user_id, type, amount_cents, description, date, account_id, category_id, transfer_account_id, external_id)
-     SELECT $1, x.type, x.amount_cents, x.description, x.date::date, $2, x.category_id::uuid, NULL, x.external_id
+       (user_id, type, amount_cents, description, date, account_id, category_id, transfer_account_id, external_id, ignore_for_history)
+     SELECT $1, x.type, x.amount_cents, x.description, x.date::date, $2, x.category_id::uuid, NULL, x.external_id, x.ignore_for_history
      FROM jsonb_to_recordset($3::jsonb) AS x(
-       type text, amount_cents bigint, description text, date text, external_id text, category_id text
+       type text, amount_cents bigint, description text, date text, external_id text, category_id text, ignore_for_history boolean
      )
      ON CONFLICT (user_id, account_id, external_id) WHERE external_id IS NOT NULL DO NOTHING
      RETURNING id`,
@@ -359,6 +363,7 @@ export async function suggestCategoriesAction(
       SELECT DISTINCT ON (lower(description)) description, category_id, type
       FROM transactions
       WHERE user_id = ${user.id} AND category_id IS NOT NULL
+        AND ignore_for_history = false
       ORDER BY lower(description), created_at DESC
       LIMIT 1000`;
     const history = new Map<string, string>();

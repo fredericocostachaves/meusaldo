@@ -66,6 +66,7 @@ export function ImportModal({
   const [parsed, setParsed] = useState<ImportParseResult | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [rowCategories, setRowCategories] = useState<string[]>([]);
+  const [rowOutOfPattern, setRowOutOfPattern] = useState<boolean[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
   const [loadingFile, setLoadingFile] = useState(false);
   const [pendingPdf, setPendingPdf] = useState<File | null>(null);
@@ -157,6 +158,7 @@ export function ImportModal({
         (tx, i) => local[i] || fallbackCategoryId(categories, tx.type) || "",
       ),
     );
+    setRowOutOfPattern(result.transactions.map(() => false));
     void requestAiSuggestions(result, local);
   }
 
@@ -173,6 +175,7 @@ export function ImportModal({
           setNeedsPassword(true);
           setParsed(null);
           setRowCategories([]);
+          setRowOutOfPattern([]);
           setParseError(password ? response.error : null);
           return;
         }
@@ -180,12 +183,14 @@ export function ImportModal({
           setNeedsPassword(true);
           setParsed(null);
           setRowCategories([]);
+          setRowOutOfPattern([]);
           setParseError(response.error);
           return;
         }
         setNeedsPassword(false);
         setParsed(null);
         setRowCategories([]);
+        setRowOutOfPattern([]);
         setParseError(response.error);
         return;
       }
@@ -211,6 +216,7 @@ export function ImportModal({
     setParsed(null);
     setShowAll(false);
     setRowCategories([]);
+    setRowOutOfPattern([]);
     setParseError(null);
     setNeedsPassword(false);
     setPdfPassword("");
@@ -283,9 +289,17 @@ export function ImportModal({
     setRowCategories((prev) => prev.map((c, i) => (i === index ? categoryId : c)));
   }
 
+  function setRowOutOfPatternAt(index: number, value: boolean) {
+    setRowOutOfPattern((prev) => prev.map((v, i) => (i === index ? value : v)));
+  }
+
   const payload = parsed
     ? JSON.stringify(
-        parsed.transactions.map((tx, i) => ({ ...tx, category_id: rowCategories[i] || null })),
+        parsed.transactions.map((tx, i) => ({
+          ...tx,
+          category_id: rowCategories[i] || null,
+          ignore_for_history: rowOutOfPattern[i] ?? false,
+        })),
       )
     : "";
 
@@ -493,13 +507,13 @@ export function ImportModal({
                         {formatBRL(tx.amount_cents)}
                       </span>
                     </div>
-                    <div className="mt-2 flex items-center gap-2">
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
                       <select
                         aria-label={`Categoria de ${tx.description}`}
                         title={aiNotes[i]}
                         value={rowCategories[i] ?? ""}
                         onChange={(e) => setRowCategory(i, e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-emerald-500"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-emerald-500"
                       >
                         {!fallbackCategoryId(categories, tx.type) && (
                           <option value="">Sem categoria</option>
@@ -515,6 +529,18 @@ export function ImportModal({
                           className="inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent"
                         />
                       )}
+                      <label
+                        title="Marque se este lançamento está fora do padrão: a categoria escolhida não será considerada como padrão em classificações futuras."
+                        className="flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={rowOutOfPattern[i] ?? false}
+                          onChange={(e) => setRowOutOfPatternAt(i, e.target.checked)}
+                          className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-emerald-600"
+                        />
+                        Fora do padrão
+                      </label>
                     </div>
                   </li>
                 ))}
@@ -539,7 +565,9 @@ export function ImportModal({
               )}
               <p className="text-xs text-slate-500">
                 Arquivo selecionado: <span className="font-medium text-slate-700">{fileName}</span>. As categorias são
-                sugeridas automaticamente pela descrição; defina uma categoria padrão ou ajuste item a item.
+                sugeridas automaticamente pela descrição; defina uma categoria padrão ou ajuste item a item. Marque
+                <span className="font-medium text-slate-700"> Fora do padrão</span> nos itens excepcionais para que a
+                categoria escolhida não seja usada como padrão em classificações futuras.
               </p>
               {aiLoading && (
                 <p role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-emerald-700">
