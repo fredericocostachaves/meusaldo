@@ -308,18 +308,18 @@ export function ImportModal({
       )
     : "";
 
-  const normalizedFilterText = normalizeImportText(filterText);
+  const filterTokens = normalizeImportText(filterText).split(" ").filter(Boolean);
   const hasActiveFilter =
-    normalizedFilterText !== "" ||
+    filterTokens.length > 0 ||
     filterCategoryId !== "" ||
     filterOutOfPattern;
   const visibleRows = parsed
     ? parsed.transactions
         .map((tx, index) => ({ tx, index }))
         .filter(({ tx, index }) => {
-          if (normalizedFilterText) {
-            const haystack = normalizeImportText(`${tx.description} ${tx.city ?? ""}`);
-            if (!haystack.includes(normalizedFilterText)) return false;
+          if (filterTokens.length > 0) {
+            const description = normalizeImportText(tx.description);
+            if (!filterTokens.every((token) => description.includes(token))) return false;
           }
           if (filterCategoryId === "__none__") {
             if (rowCategories[index]) return false;
@@ -512,8 +512,8 @@ export function ImportModal({
                   type="search"
                   value={filterText}
                   onChange={(e) => setFilterText(e.target.value)}
-                  placeholder="Filtrar por descrição ou cidade..."
-                  aria-label="Filtrar lançamentos"
+                  placeholder="Filtrar por descrição..."
+                  aria-label="Filtrar por descrição"
                   className="input"
                 />
                 <select
