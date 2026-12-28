@@ -15,3 +15,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Git: sempre fazer push
+
+Sempre que concluir qualquer alteração no repositório, faça commit e `git push` para o branch atual automaticamente, sem esperar que o usuário peça. Use mensagens de commit no padrão do histórico (ex.: `feat: ...`, `fix: ...`, em português). Só deixe de fazer push se o usuário pedir explicitamente para não fazer.
