@@ -1,36 +1,69 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# MeuSaldo — Controle financeiro pessoal
 
-## Getting Started
+Aplicação completa de controle financeiro pessoal construída com **Next.js 16**, **React 19**, **Tailwind CSS 4** e **PostgreSQL (Neon)**.
 
-First, run the development server:
+## Funcionalidades
+
+- **Autenticação** com cadastro, login, sessão em cookie httpOnly e senhas com hash scrypt.
+- **Visão geral (dashboard)**: saldo total, receitas, despesas, taxa de poupança, gráfico de receitas x despesas (6 meses), despesas por categoria, lançamentos recentes, orçamentos e metas.
+- **Lançamentos**: receitas, despesas e transferências entre contas, com filtros por mês, tipo, conta, categoria e busca; criação, edição e exclusão.
+- **Contas**: conta corrente, poupança, dinheiro, cartão de crédito e investimentos, com saldo inicial, cor, arquivamento e saldo calculado automaticamente.
+- **Categorias**: categorias de receita e despesa personalizáveis (com categorias padrão criadas no cadastro).
+- **Orçamentos**: limites mensais por categoria com acompanhamento de gastos e alerta de estouro.
+- **Metas**: objetivos financeiros com valor alvo, prazo, progresso e aportes rápidos.
+- **Relatórios**: série de 12 meses, resumo mensal em tabela, despesas/receitas por categoria e saldos por conta.
+- **Landing page** pública e layout responsivo (desktop e mobile).
+
+## Stack
+
+- Next.js 16 (App Router, Server Actions, Cache Components)
+- React 19 + TypeScript
+- Tailwind CSS 4
+- Neon Serverless Postgres (`@neondatabase/serverless`)
+
+## Como rodar localmente
+
+1. Instale as dependências:
+
+```bash
+npm install
+```
+
+2. Configure a variável `DATABASE_URL` em `.env.local` (ou rode `vercel env pull` para baixar as variáveis do projeto na Vercel).
+
+3. Crie as tabelas:
+
+```bash
+npm run db:migrate
+```
+
+4. Inicie o servidor de desenvolvimento:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Acesse [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Estrutura
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```
+app/
+  page.tsx                 Landing page pública
+  login/, register/        Autenticação
+  (app)/                   Área autenticada (dashboard, lançamentos, contas, orçamentos, metas, relatórios, categorias)
+  actions.ts               Server Actions de autenticação, contas e categorias
+  finance-actions.ts       Server Actions de lançamentos, orçamentos e metas
+components/                Componentes de UI, gráficos SVG e views
+lib/                       Acesso a dados, autenticação, formatação e tipos
+db/schema.sql              Esquema do banco
+scripts/migrate.mjs        Migração idempotente
+```
 
-## Learn More
+## Banco de dados
 
-To learn more about Next.js, take a look at the following resources:
+O esquema fica em `db/schema.sql` e pode ser aplicado com `npm run db:migrate`. Todas as tabelas usam `CREATE TABLE IF NOT EXISTS`, então a migração pode ser executada novamente com segurança.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Deploy
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+O projeto está configurado para deploy na Vercel com banco Neon integrado ao projeto. As variáveis de ambiente (`DATABASE_URL`, etc.) são gerenciadas pela integração Neon na Vercel.

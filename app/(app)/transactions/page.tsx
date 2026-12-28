@@ -1,0 +1,55 @@
+import { TransactionsView } from "@/components/transactions/TransactionsView";
+import { requireUser } from "@/lib/auth";
+import { getAccounts, getCategories, getTransactions } from "@/lib/data";
+import { currentMonth, isValidMonth } from "@/lib/format";
+import type { TxType } from "@/lib/types";
+
+export const metadata = { title: "Lançamentos" };
+
+export default async function TransactionsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const user = await requireUser();
+  const sp = await searchParams;
+  const first = (key: string) => {
+    const value = sp[key];
+    return Array.isArray(value) ? value[0] : value;
+  };
+
+  const monthParam = first("month");
+  const month = isValidMonth(monthParam) ? monthParam : currentMonth();
+  const typeParam = first("type");
+  const type: TxType | "" =
+    typeParam === "income" || typeParam === "expense" || typeParam === "transfer" ? typeParam : "";
+  const [accounts, categories] = await Promise.all([
+    getAccounts(user.id),
+    getCategories(user.id),
+  ]);
+  const accountId = first("account") ?? "";
+  const categoryId = first("category") ?? "";
+  const q = (first("q") ?? "").trim();
+
+  const validAccount = accounts.some((a) => a.id === accountId) ? accountId : "";
+  const validCategory = categories.some((c) => c.id === categoryId) ? categoryId : "";
+
+  const transactions = await getTransactions(user.id, {
+    month,
+    type,
+    accountId: validAccount || undefined,
+    categoryId: validCategory || undefined,
+    q: q || undefined,
+  });
+
+  return (
+    <TransactionsView
+      month={month}
+      filters={{ month, type, account: validAccount, category: validCategory, q }}
+      transactions={transactions}
+      accounts={accounts}
+      categories={categories}
+      openNew={first("new") === "1"}
+    />
+  );
+}

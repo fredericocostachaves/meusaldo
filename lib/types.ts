@@ -1,0 +1,88 @@
+export type TxType = "income" | "expense" | "transfer";
+export type CategoryKind = "income" | "expense";
+export type AccountType = "checking" | "savings" | "cash" | "credit" | "investment";
+
+export type User = {
+  id: string;
+  name: string;
+  email: string;
+};
+
+export type Account = {
+  id: string;
+  name: string;
+  type: AccountType;
+  initial_balance_cents: number;
+  color: string;
+  archived: boolean;
+  balance_cents: number;
+};
+
+export type Category = {
+  id: string;
+  name: string;
+  kind: CategoryKind;
+  color: string;
+  icon: string;
+};
+
+export type Transaction = {
+  id: string;
+  type: TxType;
+  amount_cents: number;
+  description: string;
+  date: string;
+  notes: string | null;
+  account_id: string;
+  account_name: string;
+  category_id: string | null;
+  category_name: string | null;
+  category_color: string | null;
+  transfer_account_id: string | null;
+  transfer_account_name: string | null;
+};
+
+export type Budget = {
+  id: string;
+  category_id: string;
+  category_name: string;
+  category_color: string;
+  month: string;
+  limit_cents: number;
+  spent_cents: number;
+};
+
+export type Goal = {
+  id: string;
+  name: string;
+  target_cents: number;
+  saved_cents: number;
+  deadline: string | null;
+  color: string;
+};
+
+export type CategoryTotal = {
+  category_id: string | null;
+  category_name: string;
+  category_color: string;
+  total_cents: number;
+};
+
+export type MonthPoint = {
+  month: string;
+  income_cents: number;
+  expense_cents: number;
+};
+
+export type ActionState = {
+  ok?: boolean;
+  error?: string;
+};
+
+export const ACCOUNT_TYPES: Record<AccountType, string> = {
+  checking: "Conta corrente",
+  savings: "Poupança",
+  cash: "Dinheiro",
+  credit: "Cartão de crédito",
+  investment: "Investimentos",
+};

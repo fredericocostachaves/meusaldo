@@ -1,0 +1,216 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { deleteTransactionAction } from "@/app/finance-actions";
+import { MonthPicker } from "@/components/MonthPicker";
+import { DeleteButton, Modal } from "@/components/ui";
+import { TransactionForm } from "@/components/transactions/TransactionForm";
+import { formatBRL, formatDateBR } from "@/lib/format";
+import type { Account, Category, Transaction } from "@/lib/types";
+
+export type TransactionFiltersUI = {
+  month: string;
+  type?: string;
+  account?: string;
+  category?: string;
+  q?: string;
+};
+
+export function TransactionsView({
+  month,
+  filters,
+  transactions,
+  accounts,
+  categories,
+  openNew = false,
+}: {
+  month: string;
+  filters: TransactionFiltersUI;
+  transactions: Transaction[];
+  accounts: Account[];
+  categories: Category[];
+  openNew?: boolean;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [createOpen, setCreateOpen] = useState(openNew);
+  const [editing, setEditing] = useState<Transaction | null>(null);
+  const closeCreate = useCallback(() => setCreateOpen(false), []);
+  const closeEdit = useCallback(() => setEditing(null), []);
+
+  function pushFilters(next: Partial<TransactionFiltersUI>) {
+    const merged = { ...filters, ...next };
+    const search = new URLSearchParams();
+    search.set("month", month);
+    for (const [key, value] of Object.entries(merged)) {
+      if (value && key !== "month") search.set(key, value);
+    }
+    router.push(`${pathname}?${search.toString()}`);
+  }
+
+  const income = transactions.filter((t) => t.type === "income").reduce((s, t) => s + t.amount_cents, 0);
+  const expense = transactions.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount_cents, 0);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Lançamentos</h1>
+          <p className="mt-1 text-sm text-slate-500">Registre e acompanhe todas as movimentações.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <MonthPicker month={month} params={filters} />
+          <button type="button" onClick={() => setCreateOpen(true)} className="btn-primary text-sm">
+            + Novo lançamento
+          </button>
+        </div>
+      </div>
+
+      <div className="card p-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <select
+            aria-label="Tipo"
+            value={filters.type ?? ""}
+            onChange={(e) => pushFilters({ type: e.target.value })}
+            className="input"
+          >
+            <option value="">Todos os tipos</option>
+            <option value="income">Receitas</option>
+            <option value="expense">Despesas</option>
+            <option value="transfer">Transferências</option>
+          </select>
+          <select
+            aria-label="Conta"
+            value={filters.account ?? ""}
+            onChange={(e) => pushFilters({ account: e.target.value })}
+            className="input"
+          >
+            <option value="">Todas as contas</option>
+            {accounts.map((a) => (
+              <option key={a.id} value={a.id}>{a.name}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Categoria"
+            value={filters.category ?? ""}
+            onChange={(e) => pushFilters({ category: e.target.value })}
+            className="input"
+          >
+            <option value="">Todas as categorias</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>{c.name} ({c.kind === "income" ? "receita" : "despesa"})</option>
+            ))}
+          </select>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const value = new FormData(e.currentTarget).get("q");
+              pushFilters({ q: String(value ?? "") });
+            }}
+            className="flex gap-2"
+          >
+            <input name="q" defaultValue={filters.q ?? ""} placeholder="Buscar descrição..." className="input" />
+            <button type="submit" className="btn-secondary px-3" aria-label="Buscar">🔍</button>
+          </form>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-slate-100 pt-3 text-sm">
+          <span className="text-slate-500">{transactions.length} lançamento(s)</span>
+          <span className="font-semibold text-emerald-600">Receitas: {formatBRL(income)}</span>
+          <span className="font-semibold text-rose-600">Despesas: {formatBRL(expense)}</span>
+          <span className="font-semibold text-slate-700">Resultado: {formatBRL(income - expense)}</span>
+        </div>
+      </div>
+
+      <div className="card overflow-hidden">
+        {transactions.length === 0 ? (
+          <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-2xl">🧾</span>
+            <p className="mt-4 font-semibold text-slate-800">Nenhum lançamento encontrado</p>
+            <p className="mt-1 max-w-sm text-sm text-slate-500">
+              Ajuste os filtros ou registre um novo lançamento para começar.
+            </p>
+            <button type="button" onClick={() => setCreateOpen(true)} className="btn-primary mt-5 text-sm">
+              + Novo lançamento
+            </button>
+          </div>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {transactions.map((tx) => {
+              const isTransfer = tx.type === "transfer";
+              const positive = tx.type === "income";
+              const color = tx.category_color ?? (isTransfer ? "#64748b" : "#94a3b8");
+              return (
+                <li key={tx.id} className="flex flex-wrap items-center gap-3 px-4 py-3.5 transition hover:bg-slate-50/70 sm:px-5">
+                  <span
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-base font-bold"
+                    style={{ background: `${color}1a`, color }}
+                  >
+                    {isTransfer ? "⇄" : positive ? "↑" : "↓"}
+                  </span>
+                  <div className="min-w-0 flex-1 basis-40">
+                    <p className="truncate text-sm font-semibold text-slate-800">{tx.description}</p>
+                    <p className="truncate text-xs text-slate-500">
+                      {tx.account_name}
+                      {isTransfer
+                        ? ` → ${tx.transfer_account_name ?? "?"}`
+                        : tx.category_name
+                          ? ` · ${tx.category_name}`
+                          : ""}
+                      {tx.notes ? ` · ${tx.notes}` : ""}
+                    </p>
+                  </div>
+                  <span className="w-24 shrink-0 text-xs text-slate-500">{formatDateBR(tx.date)}</span>
+                  <span
+                    className={`w-32 shrink-0 text-right text-sm font-bold ${
+                      positive ? "text-emerald-600" : isTransfer ? "text-slate-500" : "text-slate-800"
+                    }`}
+                  >
+                    {positive ? "+" : isTransfer ? "" : "−"}
+                    {formatBRL(tx.amount_cents)}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditing(tx)}
+                      className="btn-secondary btn-sm"
+                    >
+                      Editar
+                    </button>
+                    <DeleteButton
+                      action={deleteTransactionAction}
+                      id={tx.id}
+                      confirmText={`Excluir o lançamento "${tx.description}"?`}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <Modal open={createOpen} onClose={closeCreate} title="Novo lançamento" wide>
+        <TransactionForm
+          tx={null}
+          accounts={accounts}
+          categories={categories}
+          defaultMonth={month}
+          onDone={closeCreate}
+        />
+      </Modal>
+
+      <Modal open={editing !== null} onClose={closeEdit} title="Editar lançamento" wide>
+        {editing && (
+          <TransactionForm
+            tx={editing}
+            accounts={accounts}
+            categories={categories}
+            defaultMonth={month}
+            onDone={closeEdit}
+          />
+        )}
+      </Modal>
+    </div>
+  );
+}

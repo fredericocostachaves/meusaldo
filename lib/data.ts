@@ -1,0 +1,239 @@
+import { sql } from "./db";
+import { addMonths } from "./format";
+import type {
+  Account,
+  Budget,
+  Category,
+  CategoryKind,
+  CategoryTotal,
+  Goal,
+  MonthPoint,
+  Transaction,
+  TxType,
+} from "./types";
+
+const n = (v: unknown) => Number(v ?? 0);
+
+export async function getAccounts(userId: string): Promise<Account[]> {
+  const rows = await sql`
+    SELECT a.id, a.name, a.type, a.initial_balance_cents, a.color, a.archived,
+      (a.initial_balance_cents
+        + COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'income' AND t.account_id = a.id), 0)
+        - COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'expense' AND t.account_id = a.id), 0)
+        + COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'transfer' AND t.transfer_account_id = a.id), 0)
+        - COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'transfer' AND t.account_id = a.id), 0)
+      ) AS balance_cents
+    FROM accounts a
+    WHERE a.user_id = ${userId}
+    ORDER BY a.archived ASC, a.created_at ASC`;
+  return rows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    type: r.type as Account["type"],
+    initial_balance_cents: n(r.initial_balance_cents),
+    color: String(r.color),
+    archived: Boolean(r.archived),
+    balance_cents: n(r.balance_cents),
+  }));
+}
+
+export async function getCategories(userId: string): Promise<Category[]> {
+  const rows = await sql`
+    SELECT id, name, kind, color, icon
+    FROM categories
+    WHERE user_id = ${userId}
+    ORDER BY kind ASC, name ASC`;
+  return rows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    kind: r.kind as CategoryKind,
+    color: String(r.color),
+    icon: String(r.icon),
+  }));
+}
+
+export type TransactionFilters = {
+  month?: string;
+  type?: TxType | "";
+  accountId?: string;
+  categoryId?: string;
+  q?: string;
+  limit?: number;
+};
+
+export async function getTransactions(
+  userId: string,
+  filters: TransactionFilters = {},
+): Promise<Transaction[]> {
+  const where: string[] = ["t.user_id = $1"];
+  const params: unknown[] = [userId];
+  if (filters.month) {
+    params.push(filters.month);
+    where.push(`to_char(t.date, 'YYYY-MM') = $${params.length}`);
+  }
+  if (filters.type) {
+    params.push(filters.type);
+    where.push(`t.type = $${params.length}`);
+  }
+  if (filters.accountId) {
+    params.push(filters.accountId);
+    where.push(`(t.account_id = $${params.length} OR t.transfer_account_id = $${params.length})`);
+  }
+  if (filters.categoryId) {
+    params.push(filters.categoryId);
+    where.push(`t.category_id = $${params.length}`);
+  }
+  if (filters.q) {
+    params.push(`%${filters.q}%`);
+    where.push(`(t.description ILIKE $${params.length} OR COALESCE(t.notes, '') ILIKE $${params.length})`);
+  }
+  let limitSql = "";
+  if (filters.limit) {
+    params.push(filters.limit);
+    limitSql = ` LIMIT $${params.length}`;
+  }
+  const text = `
+    SELECT t.id, t.type, t.amount_cents, t.description, to_char(t.date, 'YYYY-MM-DD') AS date,
+      t.notes, t.account_id, a.name AS account_name,
+      t.category_id, c.name AS category_name, c.color AS category_color,
+      t.transfer_account_id, ta.name AS transfer_account_name
+    FROM transactions t
+    JOIN accounts a ON a.id = t.account_id
+    LEFT JOIN categories c ON c.id = t.category_id
+    LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
+    WHERE ${where.join(" AND ")}
+    ORDER BY t.date DESC, t.created_at DESC${limitSql}`;
+  const rows = await sql.query(text, params);
+  return rows.map((r) => ({
+    id: String(r.id),
+    type: r.type as TxType,
+    amount_cents: n(r.amount_cents),
+    description: String(r.description),
+    date: String(r.date),
+    notes: (r.notes as string | null) ?? null,
+    account_id: String(r.account_id),
+    account_name: String(r.account_name),
+    category_id: r.category_id ? String(r.category_id) : null,
+    category_name: (r.category_name as string | null) ?? null,
+    category_color: (r.category_color as string | null) ?? null,
+    transfer_account_id: r.transfer_account_id ? String(r.transfer_account_id) : null,
+    transfer_account_name: (r.transfer_account_name as string | null) ?? null,
+  }));
+}
+
+export async function getBudgets(userId: string, month: string): Promise<Budget[]> {
+  const rows = await sql`
+    SELECT b.id, b.category_id, c.name AS category_name, c.color AS category_color,
+      b.month, b.limit_cents,
+      COALESCE((
+        SELECT SUM(t.amount_cents) FROM transactions t
+        WHERE t.user_id = b.user_id AND t.category_id = b.category_id
+          AND t.type = 'expense' AND to_char(t.date, 'YYYY-MM') = b.month
+      ), 0) AS spent_cents
+    FROM budgets b
+    JOIN categories c ON c.id = b.category_id
+    WHERE b.user_id = ${userId} AND b.month = ${month}
+    ORDER BY c.name ASC`;
+  return rows.map((r) => ({
+    id: String(r.id),
+    category_id: String(r.category_id),
+    category_name: String(r.category_name),
+    category_color: String(r.category_color),
+    month: String(r.month),
+    limit_cents: n(r.limit_cents),
+    spent_cents: n(r.spent_cents),
+  }));
+}
+
+export async function getGoals(userId: string): Promise<Goal[]> {
+  const rows = await sql`
+    SELECT id, name, target_cents, saved_cents, to_char(deadline, 'YYYY-MM-DD') AS deadline, color
+    FROM goals
+    WHERE user_id = ${userId}
+    ORDER BY created_at ASC`;
+  return rows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    target_cents: n(r.target_cents),
+    saved_cents: n(r.saved_cents),
+    deadline: (r.deadline as string | null) ?? null,
+    color: String(r.color),
+  }));
+}
+
+export type PeriodSummary = {
+  income_cents: number;
+  expense_cents: number;
+  transfer_cents: number;
+  count: number;
+};
+
+export async function getPeriodSummary(userId: string, month: string): Promise<PeriodSummary> {
+  const rows = await sql`
+    SELECT
+      COALESCE(SUM(CASE WHEN type = 'income' THEN amount_cents END), 0) AS income_cents,
+      COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_cents END), 0) AS expense_cents,
+      COALESCE(SUM(CASE WHEN type = 'transfer' THEN amount_cents END), 0) AS transfer_cents,
+      COUNT(*) AS count
+    FROM transactions
+    WHERE user_id = ${userId} AND to_char(date, 'YYYY-MM') = ${month}`;
+  const r = rows[0] ?? {};
+  return {
+    income_cents: n(r.income_cents),
+    expense_cents: n(r.expense_cents),
+    transfer_cents: n(r.transfer_cents),
+    count: n(r.count),
+  };
+}
+
+export async function getCategoryTotals(
+  userId: string,
+  kind: CategoryKind,
+  month: string,
+): Promise<CategoryTotal[]> {
+  const rows = await sql`
+    SELECT t.category_id, COALESCE(c.name, 'Sem categoria') AS category_name,
+      COALESCE(c.color, '#94a3b8') AS category_color,
+      SUM(t.amount_cents) AS total_cents
+    FROM transactions t
+    LEFT JOIN categories c ON c.id = t.category_id
+    WHERE t.user_id = ${userId} AND t.type = ${kind}
+      AND to_char(t.date, 'YYYY-MM') = ${month}
+    GROUP BY t.category_id, c.name, c.color
+    ORDER BY total_cents DESC`;
+  return rows.map((r) => ({
+    category_id: r.category_id ? String(r.category_id) : null,
+    category_name: String(r.category_name),
+    category_color: String(r.category_color),
+    total_cents: n(r.total_cents),
+  }));
+}
+
+export async function getMonthlySeries(userId: string, months: string[]): Promise<MonthPoint[]> {
+  if (months.length === 0) return [];
+  const start = `${months[0]}-01`;
+  const end = `${addMonths(months[months.length - 1], 1)}-01`;
+  const rows = await sql`
+    SELECT to_char(date, 'YYYY-MM') AS month,
+      COALESCE(SUM(CASE WHEN type = 'income' THEN amount_cents END), 0) AS income_cents,
+      COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_cents END), 0) AS expense_cents
+    FROM transactions
+    WHERE user_id = ${userId} AND date >= ${start}::date AND date < ${end}::date
+    GROUP BY 1`;
+  const map = new Map(rows.map((r) => [String(r.month), r]));
+  return months.map((m) => {
+    const r = map.get(m);
+    return {
+      month: m,
+      income_cents: n(r?.income_cents),
+      expense_cents: n(r?.expense_cents),
+    };
+  });
+}
+
+export async function getTotalBalance(userId: string): Promise<number> {
+  const accounts = await getAccounts(userId);
+  return accounts
+    .filter((a) => !a.archived && a.type !== "credit")
+    .reduce((sum, a) => sum + a.balance_cents, 0);
+}

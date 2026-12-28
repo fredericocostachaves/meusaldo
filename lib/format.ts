@@ -1,0 +1,97 @@
+const BRL = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL",
+});
+
+export function formatBRL(cents: number): string {
+  return BRL.format((cents || 0) / 100);
+}
+
+export function formatCentsPlain(cents: number): string {
+  return ((cents || 0) / 100).toFixed(2).replace(".", ",");
+}
+
+/** Converte um valor digitado em reais ("1.234,56" ou "1234.56") para centavos. */
+export function parseAmountToCents(value: FormDataEntryValue | null | string): number {
+  if (value === null || value === undefined) return NaN;
+  const raw = String(value).trim();
+  if (!raw) return NaN;
+  let normalized = raw.replace(/\s/g, "").replace(/R\$/g, "");
+  const hasComma = normalized.includes(",");
+  const hasDot = normalized.includes(".");
+  if (hasComma && hasDot) {
+    normalized = normalized.replace(/\./g, "").replace(",", ".");
+  } else if (hasComma) {
+    normalized = normalized.replace(",", ".");
+  }
+  const num = Number(normalized);
+  if (!Number.isFinite(num)) return NaN;
+  return Math.round(num * 100);
+}
+
+export function todayISO(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+export function currentMonth(): string {
+  return todayISO().slice(0, 7);
+}
+
+export function isValidMonth(month: string | undefined | null): month is string {
+  return !!month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
+}
+
+export const MONTH_NAMES = [
+  "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+  "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+];
+
+export const MONTH_SHORT = [
+  "jan", "fev", "mar", "abr", "mai", "jun",
+  "jul", "ago", "set", "out", "nov", "dez",
+];
+
+export function monthLabel(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return `${MONTH_NAMES[(m || 1) - 1]} de ${y}`;
+}
+
+export function monthShortLabel(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return `${MONTH_SHORT[(m || 1) - 1]}/${String(y).slice(2)}`;
+}
+
+export function addMonths(month: string, delta: number): string {
+  const [y, m] = month.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/** Lista os últimos N meses (inclusive o mês atual), em ordem cronológica. */
+export function lastMonths(n: number, endMonth = currentMonth()): string[] {
+  const out: string[] = [];
+  for (let i = n - 1; i >= 0; i--) out.push(addMonths(endMonth, -i));
+  return out;
+}
+
+export function formatDateBR(date: string): string {
+  const [y, m, d] = date.slice(0, 10).split("-");
+  return `${d}/${m}/${y}`;
+}
+
+export function daysUntil(date: string): number {
+  const target = new Date(`${date}T00:00:00Z`).getTime();
+  const today = new Date(`${todayISO()}T00:00:00Z`).getTime();
+  return Math.round((target - today) / 86400000);
+}
+
+export function isValidISODate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}

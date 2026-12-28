@@ -1,0 +1,76 @@
+CREATE TABLE IF NOT EXISTS users (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  email text NOT NULL UNIQUE,
+  password_hash text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash text PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS accounts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  type text NOT NULL DEFAULT 'checking' CHECK (type IN ('checking','savings','cash','credit','investment')),
+  initial_balance_cents bigint NOT NULL DEFAULT 0,
+  color text NOT NULL DEFAULT '#10b981',
+  archived boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('income','expense')),
+  color text NOT NULL DEFAULT '#6366f1',
+  icon text NOT NULL DEFAULT 'circle',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS categories_user_kind_name_idx
+  ON categories (user_id, kind, lower(name));
+
+CREATE TABLE IF NOT EXISTS transactions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  category_id uuid REFERENCES categories(id) ON DELETE SET NULL,
+  type text NOT NULL CHECK (type IN ('income','expense','transfer')),
+  amount_cents bigint NOT NULL CHECK (amount_cents > 0),
+  description text NOT NULL,
+  date date NOT NULL,
+  notes text,
+  transfer_account_id uuid REFERENCES accounts(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS transactions_user_date_idx ON transactions (user_id, date DESC);
+CREATE INDEX IF NOT EXISTS transactions_user_category_idx ON transactions (user_id, category_id);
+
+CREATE TABLE IF NOT EXISTS budgets (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category_id uuid NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  month text NOT NULL CHECK (month ~ '^[0-9]{4}-[0-9]{2}$'),
+  limit_cents bigint NOT NULL CHECK (limit_cents > 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (user_id, category_id, month)
+);
+
+CREATE TABLE IF NOT EXISTS goals (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  target_cents bigint NOT NULL CHECK (target_cents > 0),
+  saved_cents bigint NOT NULL DEFAULT 0 CHECK (saved_cents >= 0),
+  deadline date,
+  color text NOT NULL DEFAULT '#8b5cf6',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
