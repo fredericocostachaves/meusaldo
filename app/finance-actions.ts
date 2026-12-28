@@ -5,9 +5,17 @@ import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { isValidISODate, isValidMonth, parseAmountToCents } from "@/lib/format";
+import { getCategories } from "@/lib/data";
+import { normalizeImportText } from "@/lib/import-categories";
+import { suggestCategoriesWithGemini } from "@/lib/gemini-categories";
 import { ImportParseError, type PdfImportResultState } from "@/lib/import-parse";
 import { extractPdfInvoice, PdfImportError } from "@/lib/pdf-import";
-import type { ActionState, ImportActionState } from "@/lib/types";
+import type {
+  ActionState,
+  CategorySuggestion,
+  ImportActionState,
+  SuggestCategoriesState,
+} from "@/lib/types";
 
 function text(formData: FormData, key: string): string {
   return String(formData.get(key) ?? "").trim();
@@ -204,6 +212,96 @@ export async function parsePdfImportAction(
     }
     console.error(error);
     return { ok: false, error: "Não foi possível ler a fatura em PDF. Tente novamente." };
+  }
+}
+
+const AI_SUGGESTION_LIMIT = 40;
+
+export async function suggestCategoriesAction(
+  items: unknown,
+): Promise<SuggestCategoriesState> {
+  const user = await requireUser();
+  if (!process.env.GEMINI_API_KEY) return { ok: true, suggestions: [] };
+  if (!Array.isArray(items) || items.length === 0) return { ok: true, suggestions: [] };
+
+  try {
+    const requested: { index: number; type: "income" | "expense"; description: string }[] = [];
+    for (let i = 0; i < items.length && i < 500; i++) {
+      const raw = (items[i] ?? {}) as Record<string, unknown>;
+      const type = raw.type === "income" ? "income" : raw.type === "expense" ? "expense" : null;
+      const description = String(raw.description ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+      if (!type || !description) continue;
+      requested.push({ index: i, type, description });
+    }
+    if (requested.length === 0) return { ok: true, suggestions: [] };
+
+    const categories = await getCategories(user.id);
+    const categoryKind = new Map(categories.map((c) => [c.id, c.kind]));
+
+    // Aprende com o histórico do próprio usuário: mesma descrição já categorizada.
+    const historyRows = await sql`
+      SELECT DISTINCT ON (lower(description)) description, category_id, type
+      FROM transactions
+      WHERE user_id = ${user.id} AND category_id IS NOT NULL
+      ORDER BY lower(description), created_at DESC
+      LIMIT 1000`;
+    const history = new Map<string, string>();
+    for (const r of historyRows) {
+      const categoryId = String(r.category_id);
+      const type = String(r.type);
+      if (type !== "income" && type !== "expense") continue;
+      if (categoryKind.get(categoryId) !== type) continue;
+      const key = `${type}|${normalizeImportText(String(r.description))}`;
+      history.set(key, categoryId);
+    }
+
+    const suggestions: CategorySuggestion[] = [];
+    const pending = new Map<
+      string,
+      { type: "income" | "expense"; description: string; indexes: number[] }
+    >();
+    for (const item of requested) {
+      const key = `${item.type}|${normalizeImportText(item.description)}`;
+      const known = history.get(key);
+      if (known) {
+        suggestions.push({ index: item.index, category_id: known, confidence: "high" });
+        continue;
+      }
+      const group = pending.get(key);
+      if (group) {
+        group.indexes.push(item.index);
+      } else if (pending.size < AI_SUGGESTION_LIMIT) {
+        pending.set(key, {
+          type: item.type,
+          description: item.description,
+          indexes: [item.index],
+        });
+      }
+    }
+
+    const groups = [...pending.values()];
+    if (groups.length > 0) {
+      const results = await suggestCategoriesWithGemini(
+        groups.map((g) => ({ type: g.type, description: g.description })),
+        categories,
+      );
+      results.forEach((result, i) => {
+        if (!result.categoryId || result.confidence === "low") return;
+        for (const index of groups[i].indexes) {
+          suggestions.push({
+            index,
+            category_id: result.categoryId,
+            confidence: result.confidence,
+            explanation: result.explanation,
+          });
+        }
+      });
+    }
+
+    return { ok: true, suggestions };
+  } catch (error) {
+    console.error("suggestCategoriesAction failed:", error);
+    return { ok: false, error: "Não foi possível sugerir categorias." };
   }
 }
 

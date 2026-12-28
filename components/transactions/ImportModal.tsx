@@ -2,7 +2,11 @@
 
 import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { importTransactionsAction, parsePdfImportAction } from "@/app/finance-actions";
+import {
+  importTransactionsAction,
+  parsePdfImportAction,
+  suggestCategoriesAction,
+} from "@/app/finance-actions";
 import { FormError, Modal, SubmitButton } from "@/components/ui";
 import { formatBRL, formatDateBR } from "@/lib/format";
 import { inferCategory } from "@/lib/import-categories";
@@ -50,20 +54,61 @@ export function ImportModal({
   const [pdfPassword, setPdfPassword] = useState("");
   const [needsPassword, setNeedsPassword] = useState(false);
   const [state, formAction] = useActionState(importTransactionsAction, initial);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiSuggested, setAiSuggested] = useState(0);
+  const [aiNotes, setAiNotes] = useState<Record<number, string>>({});
   const inputRef = useRef<HTMLInputElement>(null);
+  const aiRequestRef = useRef(0);
 
   useEffect(() => {
     if (state.ok) router.refresh();
   }, [state.ok, router]);
 
+  async function requestAiSuggestions(result: ImportParseResult, local: string[]) {
+    const requestId = ++aiRequestRef.current;
+    setAiSuggested(0);
+    setAiNotes({});
+    const missing = result.transactions
+      .map((tx, index) => ({ tx, index }))
+      .filter(({ index }) => !local[index])
+      .map(({ tx, index }) => ({ index, type: tx.type, description: tx.description }));
+    if (missing.length === 0) {
+      setAiLoading(false);
+      return;
+    }
+    setAiLoading(true);
+    try {
+      const response = await suggestCategoriesAction(
+        missing.map(({ type, description }) => ({ type, description })),
+      );
+      if (requestId !== aiRequestRef.current || !response.ok || !response.suggestions) return;
+      const byRow = new Map<number, string>();
+      const notes: Record<number, string> = {};
+      for (const suggestion of response.suggestions) {
+        const target = missing[suggestion.index];
+        if (!target) continue;
+        byRow.set(target.index, suggestion.category_id);
+        if (suggestion.explanation) notes[target.index] = suggestion.explanation;
+      }
+      if (byRow.size === 0) return;
+      setRowCategories((prev) => prev.map((c, i) => c || byRow.get(i) || ""));
+      setAiNotes((prev) => ({ ...prev, ...notes }));
+      setAiSuggested(byRow.size);
+    } catch {
+      // Sugestão por IA é opcional; em caso de falha o usuário segue com as regras locais.
+    } finally {
+      if (requestId === aiRequestRef.current) setAiLoading(false);
+    }
+  }
+
   function applyParsed(result: ImportParseResult) {
     setParsed(result);
-    setRowCategories(
-      result.transactions.map((tx) => {
-        const defaultCategory = tx.type === "expense" ? expenseCategoryId : incomeCategoryId;
-        return defaultCategory || inferCategory(tx, categories) || "";
-      }),
-    );
+    const local = result.transactions.map((tx) => {
+      const defaultCategory = tx.type === "expense" ? expenseCategoryId : incomeCategoryId;
+      return defaultCategory || inferCategory(tx, categories) || "";
+    });
+    setRowCategories(local);
+    void requestAiSuggestions(result, local);
   }
 
   async function parsePdf(file: File, password: string) {
@@ -107,6 +152,10 @@ export function ImportModal({
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
+    aiRequestRef.current++;
+    setAiLoading(false);
+    setAiSuggested(0);
+    setAiNotes({});
     setFileName(file.name);
     setParsed(null);
     setRowCategories([]);
@@ -323,6 +372,7 @@ export function ImportModal({
                         <td className="px-3 py-1.5">
                           <select
                             aria-label={`Categoria de ${tx.description}`}
+                            title={aiNotes[i]}
                             value={rowCategories[i] ?? ""}
                             onChange={(e) => setRowCategory(i, e.target.value)}
                             className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-emerald-500"
@@ -355,6 +405,16 @@ export function ImportModal({
                 Arquivo selecionado: <span className="font-medium text-slate-700">{fileName}</span>. As categorias são
                 sugeridas automaticamente pela descrição; defina uma categoria padrão ou ajuste item a item.
               </p>
+              {aiLoading && (
+                <p className="text-xs text-emerald-700">
+                  Consultando a IA para identificar os lançamentos sem categoria...
+                </p>
+              )}
+              {!aiLoading && aiSuggested > 0 && (
+                <p className="text-xs text-emerald-700">
+                  {aiSuggested} categoria(s) sugerida(s) pela IA. Revise antes de importar.
+                </p>
+              )}
             </div>
           )}
 

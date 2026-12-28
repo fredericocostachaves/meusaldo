@@ -88,6 +88,19 @@ export type ImportActionState = ActionState & {
   skipped?: number;
 };
 
+export type CategorySuggestion = {
+  index: number;
+  category_id: string;
+  confidence: "high" | "medium" | "low";
+  explanation?: string;
+};
+
+export type SuggestCategoriesState = {
+  ok: boolean;
+  suggestions?: CategorySuggestion[];
+  error?: string;
+};
+
 export const ACCOUNT_TYPES: Record<AccountType, string> = {
   checking: "Conta corrente",
   savings: "Poupança",
