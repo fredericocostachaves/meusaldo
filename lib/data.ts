@@ -122,6 +122,8 @@ export type TransactionFilters = {
   accountId?: string;
   categoryId?: string;
   q?: string;
+  fromDate?: string;
+  toDate?: string;
   limit?: number;
 };
 
@@ -150,6 +152,14 @@ export async function getTransactions(
   if (filters.q) {
     params.push(`%${filters.q}%`);
     where.push(`(t.description ILIKE $${params.length} OR COALESCE(t.notes, '') ILIKE $${params.length})`);
+  }
+  if (filters.fromDate) {
+    params.push(filters.fromDate);
+    where.push(`t.date >= $${params.length}::date`);
+  }
+  if (filters.toDate) {
+    params.push(filters.toDate);
+    where.push(`t.date <= $${params.length}::date`);
   }
   let limitSql = "";
   if (filters.limit) {

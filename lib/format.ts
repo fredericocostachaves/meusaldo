@@ -90,6 +90,33 @@ export function addDaysToDate(date: string, days: number): string {
   return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, "0")}-${String(target.getUTCDate()).padStart(2, "0")}`;
 }
 
+function lastDayOfMonth(year: number, monthIndex: number): number {
+  return new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+}
+
+/**
+ * Ciclo da fatura de um cartão para o mês de referência (mês de fechamento).
+ * Sem dia de fechamento, usa o mês civil.
+ */
+export function invoiceCycleForMonth(
+  month: string,
+  closingDay: number | null,
+): { start: string; end: string } {
+  const [year, monthNumber] = month.split("-").map(Number);
+  if (!closingDay) {
+    const end = `${month}-${String(lastDayOfMonth(year, monthNumber - 1)).padStart(2, "0")}`;
+    return { start: `${month}-01`, end };
+  }
+  const endDay = Math.min(closingDay, lastDayOfMonth(year, monthNumber - 1));
+  const end = `${month}-${String(endDay).padStart(2, "0")}`;
+  const prevMonthDate = new Date(Date.UTC(year, monthNumber - 2, 1));
+  const prevYear = prevMonthDate.getUTCFullYear();
+  const prevMonthIndex = prevMonthDate.getUTCMonth();
+  const prevClosingDay = Math.min(closingDay, lastDayOfMonth(prevYear, prevMonthIndex));
+  const prevClosing = `${prevYear}-${String(prevMonthIndex + 1).padStart(2, "0")}-${String(prevClosingDay).padStart(2, "0")}`;
+  return { start: addDaysToDate(prevClosing, 1), end };
+}
+
 export function recurrenceStepDate(
   date: string,
   frequency: RecurrenceFrequency,

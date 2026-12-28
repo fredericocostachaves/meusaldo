@@ -2,12 +2,22 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { deleteCreditCardAction } from "@/app/actions";
 import { CardForm } from "@/components/cards/CardForm";
+import { MonthPicker } from "@/components/MonthPicker";
 import { ImportModal } from "@/components/transactions/ImportModal";
 import { DeleteButton, Modal } from "@/components/ui";
-import { formatBRL } from "@/lib/format";
-import type { Account, Category } from "@/lib/types";
+import { formatBRL, formatDateBR, monthLabel } from "@/lib/format";
+import type { Account, Category, Transaction } from "@/lib/types";
+
+export type CardInvoice = {
+  cardId: string;
+  month: string;
+  cycleStart: string;
+  cycleEnd: string;
+  transactions: Transaction[];
+};
 
 function cardUsage(card: Account) {
   const used = Math.max(0, card.current_invoice_cents ?? 0);
@@ -15,13 +25,37 @@ function cardUsage(card: Account) {
   return { used, limit, available: Math.max(0, limit - used) };
 }
 
-export function CardsView({ cards, categories }: { cards: Account[]; categories: Category[] }) {
+export function CardsView({
+  cards,
+  categories,
+  invoice,
+}: {
+  cards: Account[];
+  categories: Category[];
+  invoice?: CardInvoice;
+}) {
+  const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Account | null>(null);
   const closeCreate = useCallback(() => setCreateOpen(false), []);
   const closeImport = useCallback(() => setImportOpen(false), []);
   const closeEdit = useCallback(() => setEditing(null), []);
+
+  function goInvoice(cardId: string, month: string) {
+    if (!cardId || !month) return;
+    const search = new URLSearchParams({ card: cardId, month });
+    router.push(`/cards?${search.toString()}`);
+  }
+
+  const invoiceTransactions = invoice?.transactions ?? [];
+  const invoiceExpenses = invoiceTransactions
+    .filter((tx) => tx.type === "expense")
+    .reduce((sum, tx) => sum + tx.amount_cents, 0);
+  const invoiceIncomes = invoiceTransactions
+    .filter((tx) => tx.type === "income")
+    .reduce((sum, tx) => sum + tx.amount_cents, 0);
+  const invoiceTotal = invoiceExpenses - invoiceIncomes;
 
   const active = cards.filter((c) => !c.archived);
   const activeUsage = active.map(cardUsage);
@@ -153,6 +187,82 @@ export function CardsView({ cards, categories }: { cards: Account[]; categories:
             );
           })}
         </div>
+      )}
+
+      {cards.length > 0 && invoice && (
+        <section className="card p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">Fatura por mês</h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Faturas fechadas por mês de fechamento. O ciclo em aberto aparece em “Fatura atual”.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Selecionar cartão"
+                value={invoice.cardId}
+                onChange={(e) => goInvoice(e.target.value, invoice.month)}
+                className="input w-auto py-1.5 text-sm"
+              >
+                {cards.map((card) => (
+                  <option key={card.id} value={card.id}>{card.name}</option>
+                ))}
+              </select>
+              <MonthPicker month={invoice.month} params={{ card: invoice.cardId }} />
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-slate-50 px-3.5 py-2.5 text-sm">
+            <span className="font-semibold capitalize text-slate-800">
+              {monthLabel(invoice.month)}
+            </span>
+            <span className="text-slate-600">
+              Ciclo de {formatDateBR(invoice.cycleStart)} a {formatDateBR(invoice.cycleEnd)}
+            </span>
+            <span className="text-rose-600">Despesas: {formatBRL(invoiceExpenses)}</span>
+            {invoiceIncomes > 0 && (
+              <span className="text-emerald-600">
+                Estornos/receitas: {formatBRL(invoiceIncomes)}
+              </span>
+            )}
+            <span className="font-bold text-slate-900">Total: {formatBRL(invoiceTotal)}</span>
+          </div>
+
+          {invoiceTransactions.length === 0 ? (
+            <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+              Nenhum lançamento neste ciclo de fatura.
+            </p>
+          ) : (
+            <ul className="mt-4 max-h-[28rem] space-y-2 overflow-y-auto pr-1">
+              {invoiceTransactions.map((tx) => (
+                <li key={tx.id} className="rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-medium text-slate-800">{tx.description}</p>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {formatDateBR(tx.date)}
+                        {tx.category_name ? ` · ${tx.category_name}` : ""}
+                        {tx.notes ? ` · ${tx.notes}` : ""}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 whitespace-nowrap text-sm font-bold ${
+                        tx.type === "income" ? "text-emerald-600" : "text-slate-800"
+                      }`}
+                    >
+                      {tx.type === "income" ? "+" : "−"}
+                      {formatBRL(tx.amount_cents)}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-xs text-slate-500">
+            {invoiceTransactions.length} lançamento(s) no ciclo.
+          </p>
+        </section>
       )}
 
       <Modal open={createOpen} onClose={closeCreate} title="Novo cartão de crédito">
