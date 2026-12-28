@@ -42,3 +42,6 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# permitir arquivo de exemplo de variáveis
+!.env.example

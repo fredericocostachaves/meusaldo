@@ -6,7 +6,7 @@ Aplicação completa de controle financeiro pessoal construída com **Next.js 16
 
 ## Funcionalidades
 
-- **Autenticação** com cadastro, login, sessão em cookie httpOnly e senhas com hash scrypt.
+- **Autenticação** com cadastro, login, **login com Google (OAuth 2.0)**, sessão em cookie httpOnly e senhas com hash scrypt.
 - **Visão geral (dashboard)**: saldo total, receitas, despesas, taxa de poupança, gráfico de receitas x despesas (6 meses), despesas por categoria, lançamentos recentes, orçamentos e metas.
 - **Lançamentos**: receitas, despesas e transferências entre contas, com filtros por mês, tipo, conta, categoria e busca; criação, edição e exclusão.
 - **Contas**: conta corrente, poupança, dinheiro, cartão de crédito e investimentos, com saldo inicial, cor, arquivamento e saldo calculado automaticamente.
@@ -15,6 +15,42 @@ Aplicação completa de controle financeiro pessoal construída com **Next.js 16
 - **Metas**: objetivos financeiros com valor alvo, prazo, progresso e aportes rápidos.
 - **Relatórios**: série de 12 meses, resumo mensal em tabela, despesas/receitas por categoria e saldos por conta.
 - **Landing page** pública e layout responsivo (desktop e mobile).
+
+## Login com Google (OAuth 2.0)
+
+O botão **Continuar com Google** aparece nas telas de login e cadastro e usa o fluxo Authorization Code do Google, sem dependências externas.
+
+### Variáveis de ambiente
+
+| Variável | Obrigatória | Descrição |
+| --- | --- | --- |
+| `GOOGLE_CLIENT_ID` | Sim | ID do cliente OAuth 2.0 (aplicativo Web) |
+| `GOOGLE_CLIENT_SECRET` | Sim | Secret do cliente OAuth 2.0 |
+| `GOOGLE_REDIRECT_URI` | Não | Sobrescreve a URL de callback. Por padrão é `<origem>/api/auth/google/callback` |
+
+### Configuração no Google Cloud Console
+
+1. Acesse **APIs e serviços → Tela de consentimento OAuth**:
+   - Tipo de usuário: **Externo**;
+   - Preencha nome do app, e-mail de suporte e e-mail do desenvolvedor;
+   - Escopos: `openid`, `email`, `profile` (não sensíveis);
+   - Em **Usuários de teste** (enquanto o app estiver em modo de teste), adicione os e-mails que poderão entrar.
+2. Acesse **APIs e serviços → Credenciais → Criar credenciais → ID do cliente OAuth → Aplicativo Web**.
+3. Em **URIs de redirecionamento autorizados**, adicione exatamente:
+
+```
+https://meusaldo-rouge.vercel.app/api/auth/google/callback
+http://localhost:3000/api/auth/google/callback
+```
+
+4. Copie o **Client ID** e o **Client Secret** para `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` (no `.env.local` e nas variáveis de ambiente da Vercel em Production/Preview).
+
+### Como funciona
+
+- `GET /api/auth/google` gera um `state` aleatório (cookie httpOnly de 10 minutos) e redireciona para o consentimento do Google.
+- `GET /api/auth/google/callback` valida o `state`, troca o código por um token, obtém o perfil em `openidconnect.googleapis.com/userinfo`, cria a conta (com categorias e conta padrão) ou vincula o login Google a uma conta existente com o mesmo e-mail, e abre a sessão.
+- Contas criadas apenas com Google não têm senha; o login por e-mail orienta a usar o botão do Google.
+- Falhas retornam para `/login?error=...` com uma mensagem amigável.
 
 ## Stack
 
