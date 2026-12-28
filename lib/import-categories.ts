@@ -79,6 +79,9 @@ const KEYWORDS_BY_CATEGORY: Record<string, string[]> = {
     "instituto",
   ],
   assinaturas: ["netflix", "spotify", "streaming", "assinatura", "prime video", "disney", "hbo"],
+  mercado: [
+    "antonio s de brito",
+  ],
   lazer: [
     "netflix",
     "spotify",
