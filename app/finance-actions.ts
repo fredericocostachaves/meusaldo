@@ -216,6 +216,8 @@ export async function saveBreakdownItemAction(
   const kind = text(formData, "kind");
   const description = text(formData, "description");
   const amount = parseAmountToCents(formData.get("amount"));
+  const frequencyRaw = text(formData, "frequency");
+  const frequency = frequencyRaw === "annual" ? "annual" : "monthly";
   let categoryId = text(formData, "category_id");
 
   if (kind !== "earning" && kind !== "deduction") return fail("Tipo de item inválido.");
@@ -244,15 +246,16 @@ export async function saveBreakdownItemAction(
     const rows = await sql`
       UPDATE transaction_breakdown_items
       SET kind = ${kind}, description = ${description}, amount_cents = ${amount},
-          category_id = ${categoryValue}
+          frequency = ${frequency}, category_id = ${categoryValue}
       WHERE id = ${id} AND user_id = ${user.id} AND transaction_id = ${transactionId}
       RETURNING id`;
     if (rows.length === 0) return fail("Item não encontrado.");
   } else {
     await sql`
       INSERT INTO transaction_breakdown_items
-        (user_id, transaction_id, kind, description, amount_cents, category_id)
-      VALUES (${user.id}, ${transactionId}, ${kind}, ${description}, ${amount}, ${categoryValue})`;
+        (user_id, transaction_id, kind, description, amount_cents, frequency, category_id)
+      VALUES (${user.id}, ${transactionId}, ${kind}, ${description}, ${amount},
+              ${frequency}, ${categoryValue})`;
   }
   revalidatePath("/", "layout");
   return { ok: true };

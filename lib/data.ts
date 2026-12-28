@@ -9,6 +9,7 @@ import type {
   CategoryTotal,
   Goal,
   MonthPoint,
+  BreakdownFrequency,
   BreakdownKind,
   RecurrenceFrequency,
   Transaction,
@@ -266,7 +267,7 @@ export async function getTransactionBreakdownItems(
   userId: string,
 ): Promise<TransactionBreakdownItem[]> {
   const rows = await sql`
-    SELECT b.id, b.transaction_id, b.kind, b.description, b.amount_cents,
+    SELECT b.id, b.transaction_id, b.kind, b.description, b.amount_cents, b.frequency,
       b.category_id, c.name AS category_name
     FROM transaction_breakdown_items b
     LEFT JOIN categories c ON c.id = b.category_id
@@ -278,6 +279,7 @@ export async function getTransactionBreakdownItems(
     kind: r.kind as BreakdownKind,
     description: String(r.description),
     amount_cents: n(r.amount_cents),
+    frequency: (r.frequency === "annual" ? "annual" : "monthly") as BreakdownFrequency,
     category_id: r.category_id ? String(r.category_id) : null,
     category_name: (r.category_name as string | null) ?? null,
   }));

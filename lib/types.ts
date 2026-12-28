@@ -74,6 +74,7 @@ export type Transaction = {
 };
 
 export type BreakdownKind = "earning" | "deduction";
+export type BreakdownFrequency = "monthly" | "annual";
 
 export type TransactionBreakdownItem = {
   id: string;
@@ -81,6 +82,7 @@ export type TransactionBreakdownItem = {
   kind: BreakdownKind;
   description: string;
   amount_cents: number;
+  frequency: BreakdownFrequency;
   category_id: string | null;
   category_name: string | null;
 };

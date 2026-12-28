@@ -102,6 +102,10 @@ CREATE TABLE IF NOT EXISTS transaction_breakdown_items (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE transaction_breakdown_items
+  ADD COLUMN IF NOT EXISTS frequency text NOT NULL DEFAULT 'monthly'
+  CHECK (frequency IN ('monthly', 'annual'));
+
 CREATE INDEX IF NOT EXISTS transaction_breakdown_items_tx_idx
   ON transaction_breakdown_items (transaction_id);
 
