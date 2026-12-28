@@ -28,6 +28,16 @@ const initial: ImportActionState = {};
 const FORMAT_LABEL = { ofx: "OFX", ofc: "OFC", txt: "TXT", pdf: "PDF" } as const;
 const PREVIEW_LIMIT = 80;
 
+function sortByPurchaseDateDesc(transactions: ImportParseResult["transactions"]) {
+  return transactions
+    .map((tx, index) => ({ tx, index }))
+    .sort((a, b) => {
+      if (a.tx.date !== b.tx.date) return a.tx.date < b.tx.date ? 1 : -1;
+      return a.index - b.index;
+    })
+    .map(({ tx }) => tx);
+}
+
 export function ImportModal({
   open,
   onClose,
@@ -54,6 +64,7 @@ export function ImportModal({
   const [incomeCategoryId, setIncomeCategoryId] = useState("");
   const [fileName, setFileName] = useState("");
   const [parsed, setParsed] = useState<ImportParseResult | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const [rowCategories, setRowCategories] = useState<string[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
   const [loadingFile, setLoadingFile] = useState(false);
@@ -123,8 +134,13 @@ export function ImportModal({
     }
   }
 
-  function applyParsed(result: ImportParseResult) {
+  function applyParsed(rawResult: ImportParseResult) {
+    const result: ImportParseResult = {
+      ...rawResult,
+      transactions: sortByPurchaseDateDesc(rawResult.transactions),
+    };
     setParsed(result);
+    setShowAll(false);
     touchedRowsRef.current = new Set();
     const local = result.transactions.map((tx) => {
       const defaultCategory = tx.type === "expense" ? expenseCategoryId : incomeCategoryId;
@@ -193,6 +209,7 @@ export function ImportModal({
     setAiNotes({});
     setFileName(file.name);
     setParsed(null);
+    setShowAll(false);
     setRowCategories([]);
     setParseError(null);
     setNeedsPassword(false);
@@ -443,7 +460,10 @@ export function ImportModal({
               )}
 
               <ul className="space-y-2">
-                {parsed.transactions.slice(0, PREVIEW_LIMIT).map((tx, i) => (
+                {(showAll
+                  ? parsed.transactions
+                  : parsed.transactions.slice(0, PREVIEW_LIMIT)
+                ).map((tx, i) => (
                   <li
                     key={`${tx.date}-${i}`}
                     className="rounded-xl border border-slate-200 bg-white p-3"
@@ -500,9 +520,22 @@ export function ImportModal({
                 ))}
               </ul>
               {parsed.transactions.length > PREVIEW_LIMIT && (
-                <p className="text-xs text-slate-500">
-                  Exibindo os primeiros {PREVIEW_LIMIT} de {parsed.transactions.length} lançamentos.
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-slate-500">
+                    {showAll
+                      ? `Exibindo todos os ${parsed.transactions.length} lançamentos, ordenados por data da compra (mais recentes primeiro).`
+                      : `Exibindo os primeiros ${PREVIEW_LIMIT} de ${parsed.transactions.length} lançamentos, ordenados por data da compra (mais recentes primeiro).`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowAll((v) => !v)}
+                    className="btn-secondary shrink-0 text-xs"
+                  >
+                    {showAll
+                      ? "Mostrar menos"
+                      : `Ver todos os ${parsed.transactions.length} lançamentos`}
+                  </button>
+                </div>
               )}
               <p className="text-xs text-slate-500">
                 Arquivo selecionado: <span className="font-medium text-slate-700">{fileName}</span>. As categorias são
