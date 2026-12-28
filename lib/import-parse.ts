@@ -61,6 +61,56 @@ export function splitDescriptionDetails(raw: string): {
   return { description, city, installmentNumber, installmentTotal };
 }
 
+/** Detecta parcelamento no detalhe do item (ex.: "EMPRESTIMO C.E.F.02 (64/120)"). */
+export function parseBreakdownInstallment(
+  raw: string,
+): { number: number; total: number } | null {
+  const patterns = [
+    /\(\s*(\d{1,3})\s*(?:\/|DE)\s*(\d{1,3})\s*\)/gi,
+    /\b(\d{1,3})\s*\/\s*(\d{1,3})\b/g,
+    /(?:^|\s)(\d{1,3})\s+DE\s+(\d{1,3})(?=\s|$)/gi,
+  ];
+  const candidates: { index: number; number: number; total: number }[] = [];
+  for (const pattern of patterns) {
+    for (const match of raw.matchAll(pattern)) {
+      const number = Number(match[1]);
+      const total = Number(match[2]);
+      if (number >= 1 && total >= number && total <= 360) {
+        candidates.push({ index: match.index ?? 0, number, total });
+      }
+    }
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => a.index - b.index);
+  const last = candidates[candidates.length - 1];
+  return { number: last.number, total: last.total };
+}
+
+/** Atualiza o número da parcela na descrição do item (ex.: "(64/120)" -> "(65/120)"). */
+export function nextBreakdownInstallmentDescription(
+  description: string,
+  number: number,
+): string {
+  const matches = [
+    ...description.matchAll(/\(?\s*(\d{1,3})\s*(?:\/|DE)\s*(\d{1,3})\s*\)?/gi),
+  ];
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const match = matches[i];
+    const current = Number(match[1]);
+    const total = Number(match[2]);
+    if (current >= 1 && total >= current && total <= 360) {
+      const index = match.index ?? 0;
+      const numberIndex = match[0].indexOf(match[1]);
+      const replaced =
+        match[0].slice(0, numberIndex) +
+        String(number).padStart(match[1].length, "0") +
+        match[0].slice(numberIndex + match[1].length);
+      return description.slice(0, index) + replaced + description.slice(index + match[0].length);
+    }
+  }
+  return description;
+}
+
 export type ImportParseResult = {
   format: "ofx" | "ofc" | "txt" | "pdf";
   transactions: ParsedImportTransaction[];

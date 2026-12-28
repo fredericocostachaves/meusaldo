@@ -20,6 +20,7 @@ import { FALLBACK_CATEGORY_NAMES, normalizeImportText } from "@/lib/import-categ
 import { suggestCategoriesWithGemini } from "@/lib/gemini-categories";
 import {
   ImportParseError,
+  parseBreakdownInstallment,
   splitDescriptionDetails,
   type PdfImportResultState,
 } from "@/lib/import-parse";
@@ -221,20 +222,12 @@ export async function saveBreakdownItemAction(
   const description = text(formData, "description");
   const amount = parseAmountToCents(formData.get("amount"));
   const frequencyRaw = text(formData, "frequency");
-  const endDateRaw = text(formData, "installment_end_date");
   let categoryId = text(formData, "category_id");
 
   if (kind !== "earning" && kind !== "deduction") return fail("Tipo de item inválido.");
   if (!transactionId) return fail("Lançamento não informado.");
   if (description.length < 1 || description.length > 120) return fail("Informe uma descrição.");
   if (!Number.isFinite(amount) || amount <= 0) return fail("Informe um valor maior que zero.");
-  if (endDateRaw && !isValidISODate(endDateRaw)) return fail("Informe uma data fim válida.");
-  const isInstallment = endDateRaw !== "";
-  const frequency = isInstallment
-    ? "monthly"
-    : frequencyRaw === "annual"
-      ? "annual"
-      : "monthly";
 
   const txRows = await sql`
     SELECT id, to_char(date, 'YYYY-MM-DD') AS date FROM transactions
@@ -243,18 +236,18 @@ export async function saveBreakdownItemAction(
   if (txRows.length === 0) return fail("Receita não encontrada.");
   const txDate = String(txRows[0].date);
 
-  let installmentTotal: number | null = null;
-  let installmentEndDate: string | null = null;
-  if (isInstallment) {
-    if (endDateRaw < txDate) return fail("A data fim deve ser igual ou posterior à data do lançamento.");
-    const [fromYear, fromMonthNumber] = txDate.slice(0, 7).split("-").map(Number);
-    const [toYear, toMonthNumber] = endDateRaw.slice(0, 7).split("-").map(Number);
-    const total = (toYear - fromYear) * 12 + (toMonthNumber - fromMonthNumber) + 1;
-    if (total < 2) return fail("A data fim deve ser posterior ao mês do lançamento para gerar parcelas.");
-    if (total > 120) return fail("O parcelamento pode ter no máximo 120 parcelas.");
-    installmentTotal = total;
-    installmentEndDate = endDateRaw;
-  }
+  const detectedInstallment = parseBreakdownInstallment(description);
+  const installmentNumber = detectedInstallment ? detectedInstallment.number : null;
+  const installmentTotal = detectedInstallment ? detectedInstallment.total : null;
+  const installmentEndDate = detectedInstallment
+    ? addMonthsToDate(txDate, detectedInstallment.total - detectedInstallment.number)
+    : null;
+  const isInstallment = detectedInstallment !== null;
+  const frequency = isInstallment
+    ? "monthly"
+    : frequencyRaw === "annual"
+      ? "annual"
+      : "monthly";
 
   if (kind === "deduction" && categoryId) {
     const categoryRows = await sql`
@@ -287,7 +280,7 @@ export async function saveBreakdownItemAction(
         UPDATE transaction_breakdown_items
         SET kind = ${kind}, description = ${description}, amount_cents = ${amount},
             frequency = ${frequency}, category_id = ${categoryValue},
-            installment_number = ${isInstallment ? 1 : null},
+            installment_number = ${installmentNumber},
             installment_total = ${installmentTotal},
             installment_end_date = ${installmentEndDate}::date
         WHERE id = ${id} AND user_id = ${user.id} AND transaction_id = ${transactionId}
@@ -306,7 +299,7 @@ export async function saveBreakdownItemAction(
          installment_number, installment_total, installment_end_date)
       VALUES (${user.id}, ${transactionId}, ${kind}, ${description}, ${amount},
               ${frequency}, ${categoryValue},
-              ${isInstallment ? 1 : null}, ${installmentTotal}, ${installmentEndDate}::date)
+              ${installmentNumber}, ${installmentTotal}, ${installmentEndDate}::date)
       RETURNING id`;
     if (isInstallment) {
       await syncBreakdownInstallments(user.id, String(inserted[0].id));

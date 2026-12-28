@@ -1,5 +1,6 @@
 import { sql } from "./db";
 import { addMonths, addMonthsToDate, recurrenceStepDate, todayISO } from "./format";
+import { nextBreakdownInstallmentDescription } from "./import-parse";
 import { RECURRENCE_FREQUENCIES } from "./types";
 import type {
   Account,
@@ -307,7 +308,7 @@ export async function syncBreakdownInstallments(
 ): Promise<void> {
   const rootRows = await sql`
     SELECT b.id, b.transaction_id, b.kind, b.description, b.amount_cents, b.frequency,
-      b.category_id, b.installment_total,
+      b.category_id, b.installment_number, b.installment_total,
       to_char(b.installment_end_date, 'YYYY-MM-DD') AS installment_end_date
     FROM transaction_breakdown_items b
     WHERE b.id = ${rootId} AND b.user_id = ${userId}
@@ -318,6 +319,9 @@ export async function syncBreakdownInstallments(
   const root = rootRows[0];
   const endDate = String(root.installment_end_date);
   const endMonth = endDate.slice(0, 7);
+  const startNumber = root.installment_number == null ? 1 : Number(root.installment_number);
+  const total = root.installment_total == null ? 0 : Number(root.installment_total);
+  if (total <= startNumber) return;
   const anchorRows = await sql`
     SELECT id, account_id, description, to_char(date, 'YYYY-MM-DD') AS date,
       recurrence, recurrence_parent_id
@@ -328,8 +332,6 @@ export async function syncBreakdownInstallments(
   const anchor = anchorRows[0];
   const anchorDate = String(anchor.date);
   const anchorMonth = anchorDate.slice(0, 7);
-  const total = monthDiff(anchorMonth, endMonth) + 1;
-  if (total < 1) return;
 
   const seriesAnchorId = anchor.recurrence_parent_id
     ? String(anchor.recurrence_parent_id)
@@ -363,11 +365,18 @@ export async function syncBreakdownInstallments(
   }
 
   const occurrences = targets
-    .map((target) => ({
-      transaction_id: target.id,
-      installment_number: monthDiff(anchorMonth, target.date.slice(0, 7)) + 1,
-    }))
-    .filter((o) => o.installment_number >= 2 && o.installment_number <= total);
+    .map((target) => {
+      const installmentNumber = startNumber + monthDiff(anchorMonth, target.date.slice(0, 7));
+      return {
+        transaction_id: target.id,
+        installment_number: installmentNumber,
+        description: nextBreakdownInstallmentDescription(
+          String(root.description),
+          installmentNumber,
+        ),
+      };
+    })
+    .filter((o) => o.installment_number > startNumber && o.installment_number <= total);
   if (occurrences.length === 0) return;
 
   const categoryId = root.category_id ? String(root.category_id) : null;
@@ -375,14 +384,13 @@ export async function syncBreakdownInstallments(
     `INSERT INTO transaction_breakdown_items
        (user_id, transaction_id, kind, description, amount_cents, frequency, category_id,
         installment_parent_id, installment_number, installment_total, installment_end_date)
-     SELECT $1, x.transaction_id::uuid, $2, $3, $4, $5, $6::uuid, $7::uuid,
-            x.installment_number, $8, $9::date
-     FROM jsonb_to_recordset($10::jsonb) AS x(transaction_id text, installment_number integer)
+     SELECT $1, x.transaction_id::uuid, $2, x.description, $3, $4, $5::uuid, $6::uuid,
+            x.installment_number, $7, $8::date
+     FROM jsonb_to_recordset($9::jsonb) AS x(transaction_id text, description text, installment_number integer)
      ON CONFLICT DO NOTHING`,
     [
       userId,
       String(root.kind),
-      String(root.description),
       Number(root.amount_cents),
       String(root.frequency),
       categoryId,

@@ -7,7 +7,8 @@ import {
   saveBreakdownItemAction,
 } from "@/app/finance-actions";
 import { DeleteButton, FormError, Modal, SubmitButton } from "@/components/ui";
-import { formatBRL, formatDateBR } from "@/lib/format";
+import { addMonthsToDate, formatBRL, formatDateBR } from "@/lib/format";
+import { parseBreakdownInstallment } from "@/lib/import-parse";
 import type {
   ActionState,
   BreakdownKind,
@@ -35,8 +36,6 @@ export function TransactionBreakdownModal({
   const [state, formAction] = useActionState(saveBreakdownItemAction, initial);
   const [kind, setKind] = useState<BreakdownKind>("deduction");
   const [frequency, setFrequency] = useState<"monthly" | "annual">("monthly");
-  const [isInstallment, setIsInstallment] = useState(false);
-  const [endDate, setEndDate] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
@@ -50,8 +49,6 @@ export function TransactionBreakdownModal({
       setAmount("");
       setCategoryId("");
       setFrequency("monthly");
-      setIsInstallment(false);
-      setEndDate("");
     }
   }, [state, router]);
 
@@ -63,8 +60,6 @@ export function TransactionBreakdownModal({
       setCategoryId("");
       setKind("deduction");
       setFrequency("monthly");
-      setIsInstallment(false);
-      setEndDate("");
     }
   }, [open]);
 
@@ -92,6 +87,10 @@ export function TransactionBreakdownModal({
   const expenseCategories = categories.filter((c) => c.kind === "expense");
   const editingItem = items.find((item) => item.id === editingId) ?? null;
   const editingChild = Boolean(editingItem?.installment_parent_id);
+  const detectedInstallment = editingChild ? null : parseBreakdownInstallment(description);
+  const detectedEndDate = detectedInstallment
+    ? addMonthsToDate(tx.date, detectedInstallment.total - detectedInstallment.number)
+    : null;
 
   function startEdit(item: TransactionBreakdownItem) {
     setEditingId(item.id);
@@ -100,10 +99,6 @@ export function TransactionBreakdownModal({
     setAmount((item.amount_cents / 100).toFixed(2).replace(".", ","));
     setCategoryId(item.category_id ?? "");
     setFrequency(item.frequency);
-    setIsInstallment(
-      item.installment_number != null && item.installment_parent_id == null,
-    );
-    setEndDate(item.installment_end_date ?? "");
   }
 
   function resetForm() {
@@ -113,8 +108,6 @@ export function TransactionBreakdownModal({
     setCategoryId("");
     setKind("deduction");
     setFrequency("monthly");
-    setIsInstallment(false);
-    setEndDate("");
   }
 
   function renderInstallmentBadge(item: TransactionBreakdownItem) {
@@ -339,7 +332,7 @@ export function TransactionBreakdownModal({
               <select
                 id="breakdown-frequency"
                 value={frequency}
-                disabled={isInstallment}
+                disabled={detectedInstallment !== null}
                 onChange={(e) => setFrequency(e.target.value === "annual" ? "annual" : "monthly")}
                 className="input disabled:cursor-not-allowed disabled:bg-slate-100"
               >
@@ -368,45 +361,32 @@ export function TransactionBreakdownModal({
           {editingChild ? (
             <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
               Parcela {editingItem?.installment_number} de {editingItem?.installment_total} de um item parcelado.
-              Edite a 1ª parcela para alterar as demais parcelas.
+              Edite a 1ª parcela cadastrada para alterar as demais parcelas.
+            </p>
+          ) : detectedInstallment && detectedEndDate ? (
+            <p className="rounded-xl border border-violet-100 bg-violet-50 px-3 py-2 text-xs text-violet-700">
+              {detectedInstallment.number < detectedInstallment.total ? (
+                <>
+                  Parcelamento detectado na descrição: parcela{" "}
+                  <strong>{detectedInstallment.number}</strong> de{" "}
+                  <strong>{detectedInstallment.total}</strong>. As parcelas{" "}
+                  {detectedInstallment.number + 1} a {detectedInstallment.total} serão
+                  geradas automaticamente até <strong>{formatDateBR(detectedEndDate)}</strong>.
+                </>
+              ) : (
+                <>
+                  Parcelamento detectado na descrição: última parcela (
+                  {detectedInstallment.number}/{detectedInstallment.total}). Nenhuma
+                  parcela futura será gerada.
+                </>
+              )}
             </p>
           ) : (
-            <div className="space-y-3">
-              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={isInstallment}
-                  onChange={(e) => {
-                    setIsInstallment(e.target.checked);
-                    if (e.target.checked) {
-                      setFrequency("monthly");
-                    } else {
-                      setEndDate("");
-                    }
-                  }}
-                  className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-emerald-600"
-                />
-                Parcelar (gerar próximas parcelas)
-              </label>
-              {isInstallment && (
-                <div>
-                  <label className="label" htmlFor="breakdown-end-date">Data fim (última parcela)</label>
-                  <input
-                    id="breakdown-end-date"
-                    name="installment_end_date"
-                    type="date"
-                    required
-                    min={tx.date}
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="input"
-                  />
-                  <p className="mt-1 text-xs text-slate-500">
-                    As demais parcelas serão criadas automaticamente nas receitas dos meses seguintes.
-                  </p>
-                </div>
-              )}
-            </div>
+            <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500">
+              Para parcelar, informe a parcela na descrição — ex.:{" "}
+              <span className="font-medium text-slate-700">EMPRESTIMO C.E.F.02 (64/120)</span>.
+              As próximas parcelas serão geradas automaticamente nas receitas dos meses seguintes.
+            </p>
           )}
           <div className="flex justify-end gap-2">
             {editingId && (
