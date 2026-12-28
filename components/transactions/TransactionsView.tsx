@@ -211,6 +211,7 @@ export function TransactionsView({
           open={importOpen}
           onClose={closeImport}
           accounts={accounts}
+          categories={categories}
           defaultAccountId={filters.account}
         />
       )}

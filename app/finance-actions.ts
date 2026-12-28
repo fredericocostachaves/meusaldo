@@ -88,6 +88,21 @@ export async function importTransactionsAction(
   const accountId = text(formData, "account_id");
   if (!(await ownedAccount(user.id, accountId))) return fail("Selecione uma conta válida.");
 
+  const expenseCategoryId = text(formData, "category_expense_id");
+  const incomeCategoryId = text(formData, "category_income_id");
+  const validCategory = async (categoryId: string, kind: "income" | "expense") => {
+    if (!categoryId) return null;
+    const rows = await sql`
+      SELECT id FROM categories
+      WHERE id = ${categoryId} AND user_id = ${user.id} AND kind = ${kind} LIMIT 1`;
+    return rows.length > 0 ? categoryId : undefined;
+  };
+  const expenseCategory = await validCategory(expenseCategoryId, "expense");
+  const incomeCategory = await validCategory(incomeCategoryId, "income");
+  if (expenseCategory === undefined || incomeCategory === undefined) {
+    return fail("Selecione uma categoria válida.");
+  }
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(text(formData, "transactions"));
@@ -97,7 +112,14 @@ export async function importTransactionsAction(
   if (!Array.isArray(parsed) || parsed.length === 0) return fail("Nenhum lançamento para importar.");
   if (parsed.length > 5000) return fail("Limite de 5000 lançamentos por importação.");
 
-  const rows: { type: string; amount_cents: number; description: string; date: string; external_id: string }[] = [];
+  const rows: {
+    type: string;
+    amount_cents: number;
+    description: string;
+    date: string;
+    external_id: string;
+    category_id: string | null;
+  }[] = [];
   for (const item of parsed) {
     const r = item as Record<string, unknown>;
     const type = String(r.type ?? "");
@@ -114,16 +136,23 @@ export async function importTransactionsAction(
         .update(`${date}|${type}|${amount}|${description.toLowerCase()}`)
         .digest("hex")
         .slice(0, 32)}`;
-    rows.push({ type, amount_cents: amount, description, date, external_id: externalId });
+    rows.push({
+      type,
+      amount_cents: amount,
+      description,
+      date,
+      external_id: externalId,
+      category_id: type === "expense" ? expenseCategory : incomeCategory,
+    });
   }
   if (rows.length === 0) return fail("Nenhum lançamento válido encontrado no arquivo.");
 
   const inserted = await sql.query(
     `INSERT INTO transactions
        (user_id, type, amount_cents, description, date, account_id, category_id, transfer_account_id, external_id)
-     SELECT $1, x.type, x.amount_cents, x.description, x.date::date, $2, NULL, NULL, x.external_id
+     SELECT $1, x.type, x.amount_cents, x.description, x.date::date, $2, x.category_id::uuid, NULL, x.external_id
      FROM jsonb_to_recordset($3::jsonb) AS x(
-       type text, amount_cents bigint, description text, date text, external_id text
+       type text, amount_cents bigint, description text, date text, external_id text, category_id text
      )
      ON CONFLICT (user_id, account_id, external_id) WHERE external_id IS NOT NULL DO NOTHING
      RETURNING id`,

@@ -12,7 +12,7 @@ import {
   summarizeImport,
   type ImportParseResult,
 } from "@/lib/import-parse";
-import type { Account, ImportActionState } from "@/lib/types";
+import type { Account, Category, ImportActionState } from "@/lib/types";
 
 const initial: ImportActionState = {};
 const FORMAT_LABEL = { ofx: "OFX", ofc: "OFC", txt: "TXT" } as const;
@@ -22,18 +22,24 @@ export function ImportModal({
   open,
   onClose,
   accounts,
+  categories,
   defaultAccountId,
 }: {
   open: boolean;
   onClose: () => void;
   accounts: Account[];
+  categories: Category[];
   defaultAccountId?: string;
 }) {
   const router = useRouter();
   const activeAccounts = accounts.filter((a) => !a.archived);
+  const expenseCategories = categories.filter((c) => c.kind === "expense");
+  const incomeCategories = categories.filter((c) => c.kind === "income");
   const [accountId, setAccountId] = useState(
     defaultAccountId || activeAccounts[0]?.id || accounts[0]?.id || "",
   );
+  const [expenseCategoryId, setExpenseCategoryId] = useState("");
+  const [incomeCategoryId, setIncomeCategoryId] = useState("");
   const [fileName, setFileName] = useState("");
   const [parsed, setParsed] = useState<ImportParseResult | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
@@ -106,6 +112,37 @@ export function ImportModal({
             </select>
           </div>
 
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="import-category-expense">Categoria das despesas</label>
+              <select
+                id="import-category-expense"
+                value={expenseCategoryId}
+                onChange={(e) => setExpenseCategoryId(e.target.value)}
+                className="input"
+              >
+                <option value="">Sem categoria</option>
+                {expenseCategories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label" htmlFor="import-category-income">Categoria das receitas</label>
+              <select
+                id="import-category-income"
+                value={incomeCategoryId}
+                onChange={(e) => setIncomeCategoryId(e.target.value)}
+                className="input"
+              >
+                <option value="">Sem categoria</option>
+                {incomeCategories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div>
             <label className="label" htmlFor="import-file">Arquivo (TXT, OFX ou OFC)</label>
             <input
@@ -169,14 +206,16 @@ export function ImportModal({
                 </p>
               )}
               <p className="text-xs text-slate-500">
-                Arquivo selecionado: <span className="font-medium text-slate-700">{fileName}</span>. Lançamentos importados
-                entram sem categoria e podem ser editados depois.
+                Arquivo selecionado: <span className="font-medium text-slate-700">{fileName}</span>. As categorias escolhidas
+                serão aplicadas a todas as despesas e receitas importadas.
               </p>
             </div>
           )}
 
           <form action={formAction} className="flex justify-end gap-2 pt-1">
             <input type="hidden" name="account_id" value={accountId} />
+            <input type="hidden" name="category_expense_id" value={expenseCategoryId} />
+            <input type="hidden" name="category_income_id" value={incomeCategoryId} />
             <input
               type="hidden"
               name="transactions"
