@@ -3,9 +3,10 @@
 import { useCallback, useState } from "react";
 import { deleteCreditCardAction } from "@/app/actions";
 import { CardForm } from "@/components/cards/CardForm";
+import { ImportModal } from "@/components/transactions/ImportModal";
 import { DeleteButton, Modal } from "@/components/ui";
 import { formatBRL } from "@/lib/format";
-import type { Account } from "@/lib/types";
+import type { Account, Category } from "@/lib/types";
 
 function cardUsage(card: Account) {
   const used = Math.max(0, -card.balance_cents);
@@ -13,10 +14,12 @@ function cardUsage(card: Account) {
   return { used, limit, available: Math.max(0, limit - used) };
 }
 
-export function CardsView({ cards }: { cards: Account[] }) {
+export function CardsView({ cards, categories }: { cards: Account[]; categories: Category[] }) {
   const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Account | null>(null);
   const closeCreate = useCallback(() => setCreateOpen(false), []);
+  const closeImport = useCallback(() => setImportOpen(false), []);
   const closeEdit = useCallback(() => setEditing(null), []);
 
   const active = cards.filter((c) => !c.archived);
@@ -32,9 +35,16 @@ export function CardsView({ cards }: { cards: Account[] }) {
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Cartões de crédito</h1>
           <p className="mt-1 text-sm text-slate-500">Cadastre seus cartões e acompanhe limite e fatura atual.</p>
         </div>
-        <button type="button" onClick={() => setCreateOpen(true)} className="btn-primary text-sm">
-          + Novo cartão
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {cards.length > 0 && (
+            <button type="button" onClick={() => setImportOpen(true)} className="btn-secondary text-sm">
+              Importar fatura
+            </button>
+          )}
+          <button type="button" onClick={() => setCreateOpen(true)} className="btn-primary text-sm">
+            + Novo cartão
+          </button>
+        </div>
       </div>
 
       <div className="card grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-4">
@@ -141,6 +151,15 @@ export function CardsView({ cards }: { cards: Account[] }) {
       <Modal open={editing !== null} onClose={closeEdit} title="Editar cartão de crédito">
         {editing && <CardForm card={editing} onDone={closeEdit} />}
       </Modal>
+      {importOpen && (
+        <ImportModal
+          open={importOpen}
+          onClose={closeImport}
+          accounts={cards}
+          categories={categories}
+          defaultAccountId={cards.find((card) => !card.archived)?.id}
+        />
+      )}
     </div>
   );
 }

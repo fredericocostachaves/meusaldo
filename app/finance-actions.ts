@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { isValidISODate, isValidMonth, parseAmountToCents } from "@/lib/format";
+import { ImportParseError, type PdfImportResultState } from "@/lib/import-parse";
+import { extractPdfInvoice, PdfImportError } from "@/lib/pdf-import";
 import type { ActionState, ImportActionState } from "@/lib/types";
 
 function text(formData: FormData, key: string): string {
@@ -163,6 +165,46 @@ export async function importTransactionsAction(
   revalidatePath("/", "layout");
   const imported = inserted.length;
   return { ok: true, imported, skipped: rows.length - imported };
+}
+
+export async function parsePdfImportAction(
+  formData: FormData,
+): Promise<PdfImportResultState> {
+  await requireUser();
+  const file = formData.get("file");
+  if (!file || typeof file === "string") {
+    return { ok: false, error: "Selecione um arquivo PDF." };
+  }
+  if (file.size === 0) return { ok: false, error: "O arquivo está vazio." };
+  if (file.size > 15 * 1024 * 1024) {
+    return { ok: false, error: "O PDF deve ter no máximo 15 MB." };
+  }
+
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const hasPdfHeader =
+    bytes.length >= 4 &&
+    bytes[0] === 0x25 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x44 &&
+    bytes[3] === 0x46;
+  if (!hasPdfHeader && !file.name.toLowerCase().endsWith(".pdf")) {
+    return { ok: false, error: "Envie um arquivo PDF válido." };
+  }
+
+  try {
+    const result = await extractPdfInvoice(buffer, text(formData, "password") || undefined);
+    return { ok: true, result };
+  } catch (error) {
+    if (error instanceof PdfImportError) {
+      return { ok: false, error: error.message, code: error.code };
+    }
+    if (error instanceof ImportParseError) {
+      return { ok: false, error: error.message };
+    }
+    console.error(error);
+    return { ok: false, error: "Não foi possível ler a fatura em PDF. Tente novamente." };
+  }
 }
 
 export async function deleteTransactionAction(formData: FormData): Promise<void> {

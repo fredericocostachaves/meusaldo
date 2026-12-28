@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { importTransactionsAction } from "@/app/finance-actions";
+import { importTransactionsAction, parsePdfImportAction } from "@/app/finance-actions";
 import { FormError, Modal, SubmitButton } from "@/components/ui";
 import { formatBRL, formatDateBR } from "@/lib/format";
 import { inferCategory } from "@/lib/import-categories";
@@ -16,7 +16,7 @@ import {
 import type { Account, Category, ImportActionState } from "@/lib/types";
 
 const initial: ImportActionState = {};
-const FORMAT_LABEL = { ofx: "OFX", ofc: "OFC", txt: "TXT" } as const;
+const FORMAT_LABEL = { ofx: "OFX", ofc: "OFC", txt: "TXT", pdf: "PDF" } as const;
 const PREVIEW_LIMIT = 80;
 
 export function ImportModal({
@@ -46,6 +46,9 @@ export function ImportModal({
   const [rowCategories, setRowCategories] = useState<string[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
   const [loadingFile, setLoadingFile] = useState(false);
+  const [pendingPdf, setPendingPdf] = useState<File | null>(null);
+  const [pdfPassword, setPdfPassword] = useState("");
+  const [needsPassword, setNeedsPassword] = useState(false);
   const [state, formAction] = useActionState(importTransactionsAction, initial);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -53,33 +56,97 @@ export function ImportModal({
     if (state.ok) router.refresh();
   }, [state.ok, router]);
 
+  function applyParsed(result: ImportParseResult) {
+    setParsed(result);
+    setRowCategories(
+      result.transactions.map((tx) => {
+        const defaultCategory = tx.type === "expense" ? expenseCategoryId : incomeCategoryId;
+        return defaultCategory || inferCategory(tx, categories) || "";
+      }),
+    );
+  }
+
+  async function parsePdf(file: File, password: string) {
+    setLoadingFile(true);
+    setParseError(null);
+    try {
+      const formData = new FormData();
+      formData.set("file", file);
+      if (password) formData.set("password", password);
+      const response = await parsePdfImportAction(formData);
+      if (!response.ok) {
+        if (response.code === "password_required") {
+          setNeedsPassword(true);
+          setParsed(null);
+          setRowCategories([]);
+          setParseError(password ? response.error : null);
+          return;
+        }
+        if (response.code === "invalid_password") {
+          setNeedsPassword(true);
+          setParsed(null);
+          setRowCategories([]);
+          setParseError(response.error);
+          return;
+        }
+        setNeedsPassword(false);
+        setParsed(null);
+        setRowCategories([]);
+        setParseError(response.error);
+        return;
+      }
+      setNeedsPassword(false);
+      setPdfPassword("");
+      applyParsed(response.result);
+    } catch {
+      setParseError("Não foi possível ler o PDF. Verifique se o arquivo é válido.");
+    } finally {
+      setLoadingFile(false);
+    }
+  }
+
   async function handleFile(file: File | undefined) {
     if (!file) return;
     setFileName(file.name);
     setParsed(null);
     setRowCategories([]);
     setParseError(null);
+    setNeedsPassword(false);
+    setPdfPassword("");
+
+    const isPdf = file.name.toLowerCase().endsWith(".pdf") || file.type === "application/pdf";
+    if (isPdf) {
+      setPendingPdf(file);
+      await parsePdf(file, "");
+      return;
+    }
+    setPendingPdf(null);
     setLoadingFile(true);
     try {
       const buffer = await file.arrayBuffer();
       const text = decodeImportFile(buffer);
       const result = parseImportFile(text, file.name);
-      setParsed(result);
-      setRowCategories(
-        result.transactions.map((tx) => {
-          const defaultCategory = tx.type === "expense" ? expenseCategoryId : incomeCategoryId;
-          return defaultCategory || inferCategory(tx, categories) || "";
-        }),
-      );
+      applyParsed(result);
     } catch (err) {
       setParseError(
         err instanceof ImportParseError
           ? err.message
-          : "Não foi possível ler o arquivo. Verifique se ele é um TXT, OFX ou OFC válido.",
+          : "Não foi possível ler o arquivo. Verifique se ele é um TXT, OFX, OFC ou PDF válido.",
       );
     } finally {
       setLoadingFile(false);
     }
+  }
+
+  async function handlePasswordSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!pendingPdf) return;
+    const password = pdfPassword.trim();
+    if (!password) {
+      setParseError("Informe a senha do PDF.");
+      return;
+    }
+    await parsePdf(pendingPdf, password);
   }
 
   const summary = parsed ? summarizeImport(parsed.transactions) : null;
@@ -105,7 +172,7 @@ export function ImportModal({
     : "";
 
   return (
-    <Modal open={open} onClose={onClose} title="Importar extrato" wide>
+    <Modal open={open} onClose={onClose} title="Importar extrato ou fatura" wide>
       {state.ok ? (
         <div className="space-y-4">
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
@@ -125,7 +192,7 @@ export function ImportModal({
       ) : (
         <div className="space-y-4">
           <div>
-            <label className="label" htmlFor="import-account">Conta de destino</label>
+            <label className="label" htmlFor="import-account">Conta/cartão de destino</label>
             <select
               id="import-account"
               name="account_id"
@@ -172,19 +239,50 @@ export function ImportModal({
           </div>
 
           <div>
-            <label className="label" htmlFor="import-file">Arquivo (TXT, OFX ou OFC)</label>
+            <label className="label" htmlFor="import-file">Arquivo (TXT, OFX, OFC ou PDF)</label>
             <input
               ref={inputRef}
               id="import-file"
               type="file"
-              accept=".txt,.ofx,.ofc,.csv,text/plain"
+              accept=".txt,.ofx,.ofc,.csv,.pdf,text/plain,application/pdf"
               onChange={(e) => handleFile(e.target.files?.[0])}
               className="block w-full cursor-pointer rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3.5 py-4 text-sm text-slate-600 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-emerald-600 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white hover:border-emerald-400"
             />
             <p className="mt-1.5 text-xs text-slate-500">
-              Extratos bancários em OFX/OFC ou TXT com data e valor (ex.: 15/01/2026;Supermercado;-123,45).
+              Extratos bancários em OFX/OFC, TXT com data e valor (ex.: 15/01/2026;Supermercado;-123,45)
+              ou faturas de cartão de crédito em PDF, com ou sem senha.
             </p>
           </div>
+
+          {needsPassword && pendingPdf && (
+            <form
+              onSubmit={handlePasswordSubmit}
+              className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3.5"
+            >
+              <label className="label" htmlFor="import-pdf-password">Senha do PDF</label>
+              <div className="flex gap-2">
+                <input
+                  id="import-pdf-password"
+                  type="password"
+                  value={pdfPassword}
+                  onChange={(e) => setPdfPassword(e.target.value)}
+                  placeholder="Digite a senha do arquivo"
+                  autoComplete="off"
+                  className="input"
+                />
+                <button
+                  type="submit"
+                  disabled={loadingFile || !pdfPassword.trim()}
+                  className="btn-primary shrink-0"
+                >
+                  {loadingFile ? "Abrindo..." : "Desbloquear"}
+                </button>
+              </div>
+              <p className="text-xs text-amber-800">
+                Este PDF está protegido por senha. A senha é usada apenas para ler o arquivo e não é armazenada.
+              </p>
+            </form>
+          )}
 
           {loadingFile && <p className="text-sm text-slate-500">Lendo arquivo...</p>}
           <FormError error={parseError ?? state.error} />
@@ -198,6 +296,12 @@ export function ImportModal({
                 <span className="text-rose-600">Despesas: {formatBRL(summary.expense)}</span>
                 {parsed.ignoredLines > 0 && (
                   <span className="text-slate-500">{parsed.ignoredLines} linha(s) ignorada(s)</span>
+                )}
+                {parsed.invoiceDueDate && (
+                  <span className="text-slate-600">Vencimento: {formatDateBR(parsed.invoiceDueDate)}</span>
+                )}
+                {parsed.invoiceTotalCents != null && (
+                  <span className="text-slate-600">Total da fatura: {formatBRL(parsed.invoiceTotalCents)}</span>
                 )}
               </div>
 

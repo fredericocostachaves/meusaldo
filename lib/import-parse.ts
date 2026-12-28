@@ -7,12 +7,22 @@ export type ParsedImportTransaction = {
 };
 
 export type ImportParseResult = {
-  format: "ofx" | "ofc" | "txt";
+  format: "ofx" | "ofc" | "txt" | "pdf";
   transactions: ParsedImportTransaction[];
   ignoredLines: number;
+  invoiceDueDate?: string | null;
+  invoiceTotalCents?: number | null;
 };
 
 export class ImportParseError extends Error {}
+
+export type PdfImportResultState =
+  | { ok: true; result: ImportParseResult }
+  | {
+      ok: false;
+      error: string;
+      code?: "password_required" | "invalid_password" | "invalid_pdf";
+    };
 
 /** Decodifica o arquivo respeitando o charset informado no cabeçalho OFX/OFC. */
 export function decodeImportFile(buffer: ArrayBuffer): string {
@@ -53,7 +63,7 @@ export function parseImportFile(text: string, fileName = ""): ImportParseResult 
   }
   const ext = fileName.toLowerCase().split(".").pop();
   if (ext && ext !== "txt" && ext !== "csv" && ext !== "tsv") {
-    throw new ImportParseError("Formato não suportado. Envie um arquivo TXT, OFX ou OFC.");
+    throw new ImportParseError("Formato não suportado. Envie um arquivo TXT, OFX, OFC ou PDF.");
   }
   return parseTxt(clean);
 }
@@ -436,4 +446,107 @@ export function summarizeImport(transactions: ParsedImportTransaction[]) {
     else expense += t.amount_cents;
   }
   return { count: transactions.length, income, expense };
+}
+
+const PDF_AMOUNT_RE = /(\d{1,3}(?:\.\d{3})*,\d{2})\s*([DC])(?=\s|$)/i;
+const PDF_DATE_LINE_RE = /^(\d{2})\/(\d{2})\s+(.*)$/;
+const PDF_SKIP_DESC_RE =
+  /^(total da fatura anterior|obrigado pelo pagamento|pagamento da fatura|saldo anterior)\b/i;
+
+function referenceYearMonth(dueDate: string | null): [number, number] {
+  if (dueDate) {
+    return [Number(dueDate.slice(0, 4)), Number(dueDate.slice(5, 7))];
+  }
+  const iso = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  return [Number(iso.slice(0, 4)), Number(iso.slice(5, 7))];
+}
+
+/**
+ * Extrai os lançamentos do texto de uma fatura de cartão de crédito
+ * (ex.: Elo Caixa). O texto vem da extração do PDF no servidor.
+ */
+export function parseInvoicePdfText(text: string): ImportParseResult {
+  const clean = text.replace(/\u00a0/g, " ").replace(/\r\n?/g, "\n");
+  const dueMatch = clean.match(/(?:VENCIMENTO|Vencimento)\s*(?:\n|\s)+(\d{2}\/\d{2}\/\d{4})/);
+  const invoiceDueDate = dueMatch ? normalizeDate(dueMatch[1]) : null;
+  const totalMatch = clean.match(
+    /(?:VALOR\s+TOTAL\s+DESTA\s+FATURA|Valor\s+total\s+desta\s+fatura)[\s\S]{0,40}?R\$\s*([\d.]+,\d{2})/i,
+  );
+  const parsedTotal = totalMatch ? parseMoney(totalMatch[1]) : null;
+  const invoiceTotalCents = parsedTotal !== null ? Math.round(Math.abs(parsedTotal) * 100) : null;
+  const [refYear, refMonth] = referenceYearMonth(invoiceDueDate);
+
+  const lines = clean.split("\n").map((line) => line.replace(/\s+/g, " ").trim());
+  const transactions: ParsedImportTransaction[] = [];
+  let ignored = 0;
+  let pending: { day: string; month: string; parts: string[] } | null = null;
+
+  const finish = (day: string, month: string, rawDescription: string, match: RegExpMatchArray) => {
+    const description = rawDescription.replace(/\s+/g, " ").trim().slice(0, 120) || "Lançamento importado";
+    if (PDF_SKIP_DESC_RE.test(description)) {
+      ignored += 1;
+      return;
+    }
+    const amount = parseMoney(match[1]);
+    if (amount === null || Math.abs(amount) <= 0) {
+      ignored += 1;
+      return;
+    }
+    const d = Number(day);
+    const m = Number(month);
+    const year = m > refMonth ? refYear - 1 : refYear;
+    const date = normalizeDate(`${d}/${m}/${year}`);
+    if (!date) {
+      ignored += 1;
+      return;
+    }
+    const cents = Math.round(Math.abs(amount) * 100);
+    const type = match[2].toUpperCase() === "C" ? "income" : "expense";
+    const externalId = `pdf:${invoiceDueDate ?? `${refYear}-${String(refMonth).padStart(2, "0")}`}:${date}:${type}:${cents}:${description.toLowerCase()}`;
+    transactions.push({ date, amount_cents: cents, type, description, external_id: externalId });
+  };
+
+  for (const line of lines) {
+    if (!line) continue;
+    const dateMatch = line.match(PDF_DATE_LINE_RE);
+    if (dateMatch) {
+      pending = null;
+      const [, day, month, rest] = dateMatch;
+      const amountMatch = rest.match(PDF_AMOUNT_RE);
+      if (amountMatch && amountMatch.index !== undefined) {
+        finish(day, month, rest.slice(0, amountMatch.index), amountMatch);
+      } else {
+        pending = { day, month, parts: [rest] };
+      }
+      continue;
+    }
+    if (!pending) continue;
+    const amountMatch = line.match(PDF_AMOUNT_RE);
+    if (amountMatch && amountMatch.index !== undefined) {
+      const prefix = line.slice(0, amountMatch.index).trim();
+      const description = [...pending.parts, prefix].filter(Boolean).join(" ");
+      finish(pending.day, pending.month, description, amountMatch);
+      pending = null;
+    } else if (pending.parts.length < 4) {
+      pending.parts.push(line);
+    }
+  }
+
+  if (transactions.length === 0) {
+    throw new ImportParseError(
+      "Nenhum lançamento reconhecido na fatura em PDF. Verifique se o arquivo é uma fatura de cartão de crédito com o demonstrativo de despesas.",
+    );
+  }
+  return {
+    format: "pdf",
+    transactions: makeExternalIdsUnique(transactions),
+    ignoredLines: ignored,
+    invoiceDueDate,
+    invoiceTotalCents,
+  };
 }
