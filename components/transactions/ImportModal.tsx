@@ -273,7 +273,13 @@ export function ImportModal({
     : "";
 
   return (
-    <Modal open={open} onClose={onClose} title="Importar extrato ou fatura" wide>
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={parsed ? "Revisar lançamentos da importação" : "Importar extrato ou fatura"}
+      wide
+      xl
+    >
       {state.ok ? (
         <div className="space-y-4">
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
@@ -436,73 +442,63 @@ export function ImportModal({
                 </div>
               )}
 
-              <div className="max-h-72 overflow-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 bg-slate-50 text-slate-500">
-                    <tr>
-                      <th className="px-3 py-2 font-semibold">Data</th>
-                      <th className="px-3 py-2 font-semibold">Cidade</th>
-                      <th className="w-full px-3 py-2 font-semibold">Descrição</th>
-                      <th className="px-3 py-2 font-semibold">Categoria</th>
-                      <th className="px-3 py-2 text-right font-semibold">Valor</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {parsed.transactions.slice(0, PREVIEW_LIMIT).map((tx, i) => (
-                      <tr key={`${tx.date}-${i}`}>
-                        <td className="whitespace-nowrap px-3 py-2 text-slate-500">{formatDateBR(tx.date)}</td>
-                        <td className="whitespace-nowrap px-3 py-2 text-slate-500">{tx.city || "—"}</td>
-                        <td className="min-w-48 whitespace-normal break-words px-3 py-2 font-medium text-slate-800">
-                          {tx.description}
-                          {tx.installment_number && tx.installment_total ? (
-                            <span className="mt-0.5 block">
-                              <span className="inline-block rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
-                                Parcelada {tx.installment_number}/{tx.installment_total}
-                                {tx.installment_total > tx.installment_number
-                                  ? ` · +${tx.installment_total - tx.installment_number} futura(s)`
-                                  : ""}
-                              </span>
-                            </span>
-                          ) : null}
-                        </td>
-                        <td className="px-3 py-1.5">
-                          <div className="flex items-center gap-1.5">
-                            <select
-                              aria-label={`Categoria de ${tx.description}`}
-                              title={aiNotes[i]}
-                              value={rowCategories[i] ?? ""}
-                              onChange={(e) => setRowCategory(i, e.target.value)}
-                              className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-emerald-500"
-                            >
-                              {!fallbackCategoryId(categories, tx.type) && (
-                                <option value="">Sem categoria</option>
-                              )}
-                              {(tx.type === "expense" ? expenseCategories : incomeCategories).map((c) => (
-                                <option key={c.id} value={c.id}>{c.name}</option>
-                              ))}
-                            </select>
-                            {aiPendingRows.includes(i) && (
-                              <span
-                                aria-label="Buscando categoria"
-                                title="Buscando categoria com a IA..."
-                                className="inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent"
-                              />
-                            )}
-                          </div>
-                        </td>
-                        <td
-                          className={`whitespace-nowrap px-3 py-2 text-right font-bold ${
-                            tx.type === "income" ? "text-emerald-600" : "text-slate-800"
-                          }`}
-                        >
-                          {tx.type === "income" ? "+" : "−"}
-                          {formatBRL(tx.amount_cents)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <ul className="space-y-2">
+                {parsed.transactions.slice(0, PREVIEW_LIMIT).map((tx, i) => (
+                  <li
+                    key={`${tx.date}-${i}`}
+                    className="rounded-xl border border-slate-200 bg-white p-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="break-words text-sm font-medium text-slate-800">{tx.description}</p>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {formatDateBR(tx.date)}
+                          {tx.city ? ` · ${tx.city}` : ""}
+                        </p>
+                        {tx.installment_number && tx.installment_total ? (
+                          <span className="mt-1 inline-block rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
+                            Parcelada {tx.installment_number}/{tx.installment_total}
+                            {tx.installment_total > tx.installment_number
+                              ? ` · +${tx.installment_total - tx.installment_number} futura(s)`
+                              : ""}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span
+                        className={`shrink-0 whitespace-nowrap text-sm font-bold ${
+                          tx.type === "income" ? "text-emerald-600" : "text-slate-800"
+                        }`}
+                      >
+                        {tx.type === "income" ? "+" : "−"}
+                        {formatBRL(tx.amount_cents)}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <select
+                        aria-label={`Categoria de ${tx.description}`}
+                        title={aiNotes[i]}
+                        value={rowCategories[i] ?? ""}
+                        onChange={(e) => setRowCategory(i, e.target.value)}
+                        className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-emerald-500"
+                      >
+                        {!fallbackCategoryId(categories, tx.type) && (
+                          <option value="">Sem categoria</option>
+                        )}
+                        {(tx.type === "expense" ? expenseCategories : incomeCategories).map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                      {aiPendingRows.includes(i) && (
+                        <span
+                          aria-label="Buscando categoria"
+                          title="Buscando categoria com a IA..."
+                          className="inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent"
+                        />
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
               {parsed.transactions.length > PREVIEW_LIMIT && (
                 <p className="text-xs text-slate-500">
                   Exibindo os primeiros {PREVIEW_LIMIT} de {parsed.transactions.length} lançamentos.

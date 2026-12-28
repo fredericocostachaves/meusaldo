@@ -62,12 +62,14 @@ export function Modal({
   title,
   children,
   wide = false,
+  xl = false,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   wide?: boolean;
+  xl?: boolean;
 }) {
   useEffect(() => {
     if (!open) return;
@@ -96,7 +98,7 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         className={`animate-fade-up max-h-[92vh] w-full overflow-y-auto rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl sm:p-6 ${
-          wide ? "sm:max-w-2xl" : "sm:max-w-lg"
+          xl ? "sm:max-w-4xl" : wide ? "sm:max-w-2xl" : "sm:max-w-lg"
         }`}
       >
         <div className="mb-5 flex items-center justify-between gap-4">
