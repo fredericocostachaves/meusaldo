@@ -88,7 +88,16 @@ export function CardsView({ cards, categories }: { cards: Account[]; categories:
             const { used, limit, available } = cardUsage(card);
             const pct = limit > 0 ? Math.round((used / limit) * 100) : 0;
             return (
-              <div key={card.id} className={`card overflow-hidden ${card.archived ? "opacity-60" : ""}`}>
+              <div
+                key={card.id}
+                className={`card relative overflow-hidden transition hover:shadow-md ${card.archived ? "opacity-60" : ""}`}
+              >
+                <Link
+                  href={`/transactions?account=${card.id}`}
+                  aria-label={`Ver lançamentos de ${card.name}`}
+                  title="Ver lançamentos"
+                  className="absolute inset-0 z-10 rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                />
                 <div className="h-1.5 w-full" style={{ background: card.color }} />
                 <div className="p-5">
                   <div className="flex items-start justify-between gap-3">
@@ -131,10 +140,7 @@ export function CardsView({ cards, categories }: { cards: Account[]; categories:
                     </p>
                   )}
 
-                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-                    <Link href={`/transactions?account=${card.id}`} className="btn-primary btn-sm">
-                      Ver lançamentos
-                    </Link>
+                  <div className="relative z-20 mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
                     <button type="button" onClick={() => setEditing(card)} className="btn-secondary btn-sm">Editar</button>
                     <DeleteButton
                       action={deleteCreditCardAction}
