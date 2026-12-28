@@ -49,6 +49,7 @@ function buildPrompt(
     "Você ajuda a classificar lançamentos financeiros de extratos e faturas bancárias brasileiras.",
     "Para cada lançamento, identifique a categoria mais adequada dentre as categorias do usuário (respeitando o tipo) e explique brevemente o que a descrição significa.",
     'Descrições bancárias costumam vir abreviadas, truncadas ou com ruído. Exemplo: "CAJOOKIE" é uma loja de cookies/alimentação; prefixos como "PG*", "MP*" e "PIX" indicam o meio de pagamento, não o estabelecimento.',
+    'Estabelecimentos de bebidas alcoólicas (cervejarias, distribuidoras de bebidas, cervejas, vinhos e destilados) devem ser classificados em Lazer (ou categoria equivalente de entretenimento), quando existir.',
     "Se não houver categoria adequada ou a confiança for baixa, use null.",
   ];
   if (options.googleSearch) {
