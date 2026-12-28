@@ -84,6 +84,23 @@ function normalizeDate(raw: string): string | null {
   return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
+/**
+ * Bancos às vezes repetem o FITID (ex.: 0 em salários ou o mesmo número em
+ * lançamentos diferentes). Mantém o primeiro com o ID original e numera as
+ * repetições para que o índice de deduplicação não descarte lançamentos reais.
+ */
+function makeExternalIdsUnique(transactions: ParsedImportTransaction[]): ParsedImportTransaction[] {
+  const counts = new Map<string, number>();
+  for (const tx of transactions) {
+    if (!tx.external_id) continue;
+    const base = tx.external_id;
+    const count = (counts.get(base) ?? 0) + 1;
+    counts.set(base, count);
+    if (count > 1) tx.external_id = `${base}#${count}`;
+  }
+  return transactions;
+}
+
 function ofxDate(raw: string): string | null {
   const digits = raw.trim().match(/^(\d{8})/)?.[1];
   if (!digits) return normalizeDate(raw);
@@ -131,7 +148,7 @@ function parseOfx(text: string, format: "ofx" | "ofc"): ImportParseResult {
     // Tenta linhas de lançamento que usam tags alternativas OFC (ex.: <STMTREC>)
     throw new ImportParseError("Nenhum lançamento encontrado no arquivo. Verifique se é um extrato OFX/OFC válido.");
   }
-  return { format, transactions, ignoredLines: ignored };
+  return { format, transactions: makeExternalIdsUnique(transactions), ignoredLines: ignored };
 }
 
 const MONEY_RE =
@@ -408,7 +425,7 @@ function parseTxt(text: string): ImportParseResult {
       "Nenhum lançamento reconhecido no TXT. Use linhas com data (dd/mm/aaaa) e valor (ex.: 15/01/2026;Supermercado;-123,45).",
     );
   }
-  return { format: "txt", transactions, ignoredLines: ignored };
+  return { format: "txt", transactions: makeExternalIdsUnique(transactions), ignoredLines: ignored };
 }
 
 export function summarizeImport(transactions: ParsedImportTransaction[]) {
