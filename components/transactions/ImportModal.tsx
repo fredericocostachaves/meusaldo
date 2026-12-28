@@ -369,12 +369,12 @@ export function ImportModal({
                 )}
               </div>
 
-              <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200">
+              <div className="max-h-72 overflow-auto rounded-xl border border-slate-200">
                 <table className="w-full text-left text-xs">
                   <thead className="sticky top-0 bg-slate-50 text-slate-500">
                     <tr>
                       <th className="px-3 py-2 font-semibold">Data</th>
-                      <th className="px-3 py-2 font-semibold">Descrição</th>
+                      <th className="w-full px-3 py-2 font-semibold">Descrição</th>
                       <th className="px-3 py-2 font-semibold">Categoria</th>
                       <th className="px-3 py-2 text-right font-semibold">Valor</th>
                     </tr>
@@ -383,7 +383,7 @@ export function ImportModal({
                     {parsed.transactions.slice(0, PREVIEW_LIMIT).map((tx, i) => (
                       <tr key={`${tx.date}-${i}`}>
                         <td className="whitespace-nowrap px-3 py-2 text-slate-500">{formatDateBR(tx.date)}</td>
-                        <td className="max-w-0 truncate px-3 py-2 font-medium text-slate-800">{tx.description}</td>
+                        <td className="min-w-48 whitespace-normal break-words px-3 py-2 font-medium text-slate-800">{tx.description}</td>
                         <td className="px-3 py-1.5">
                           <select
                             aria-label={`Categoria de ${tx.description}`}
