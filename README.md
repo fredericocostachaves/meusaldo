@@ -26,7 +26,7 @@ O botão **Continuar com Google** aparece nas telas de login e cadastro e usa o 
 | --- | --- | --- |
 | `GOOGLE_CLIENT_ID` | Sim | ID do cliente OAuth 2.0 (aplicativo Web) |
 | `GOOGLE_CLIENT_SECRET` | Sim | Secret do cliente OAuth 2.0 |
-| `GOOGLE_REDIRECT_URI` | Não | Sobrescreve a URL de callback. Por padrão é `<origem>/api/auth/google/callback` |
+| `GOOGLE_REDIRECT_URI` | Não | Sobrescreve a URL de callback. Por padrão é `<origem>/api/auth/callback/google` |
 
 ### Configuração no Google Cloud Console
 
@@ -39,8 +39,8 @@ O botão **Continuar com Google** aparece nas telas de login e cadastro e usa o 
 3. Em **URIs de redirecionamento autorizados**, adicione exatamente:
 
 ```
-https://meusaldo-rouge.vercel.app/api/auth/google/callback
-http://localhost:3000/api/auth/google/callback
+https://meusaldo-rouge.vercel.app/api/auth/callback/google
+http://localhost:3000/api/auth/callback/google
 ```
 
 4. Copie o **Client ID** e o **Client Secret** para `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` (no `.env.local` e nas variáveis de ambiente da Vercel em Production/Preview).
@@ -48,7 +48,7 @@ http://localhost:3000/api/auth/google/callback
 ### Como funciona
 
 - `GET /api/auth/google` gera um `state` aleatório (cookie httpOnly de 10 minutos) e redireciona para o consentimento do Google.
-- `GET /api/auth/google/callback` valida o `state`, troca o código por um token, obtém o perfil em `openidconnect.googleapis.com/userinfo`, cria a conta (com categorias e conta padrão) ou vincula o login Google a uma conta existente com o mesmo e-mail, e abre a sessão.
+- `GET /api/auth/callback/google` valida o `state`, troca o código por um token, obtém o perfil em `openidconnect.googleapis.com/userinfo`, cria a conta (com categorias e conta padrão) ou vincula o login Google a uma conta existente com o mesmo e-mail, e abre a sessão.
 - Contas criadas apenas com Google não têm senha; o login por e-mail orienta a usar o botão do Google.
 - Falhas retornam para `/login?error=...` com uma mensagem amigável.
 

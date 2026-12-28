@@ -20,7 +20,7 @@ export function getGoogleConfig(request: Request): GoogleConfig | null {
   if (!clientId || !clientSecret) return null;
   const redirectUri =
     process.env.GOOGLE_REDIRECT_URI?.trim() ||
-    `${getRequestOrigin(request)}/api/auth/google/callback`;
+    `${getRequestOrigin(request)}/api/auth/callback/google`;
   return { clientId, clientSecret, redirectUri };
 }
 
