@@ -10,10 +10,9 @@ import {
   requireUser,
   verifyPassword,
 } from "@/lib/auth";
-import { getTransactions } from "@/lib/data";
 import { parseAmountToCents } from "@/lib/format";
 import { seedDefaultData } from "@/lib/seed";
-import type { ActionState, Transaction } from "@/lib/types";
+import type { ActionState } from "@/lib/types";
 
 function text(formData: FormData, key: string): string {
   return String(formData.get(key) ?? "").trim();
@@ -187,17 +186,6 @@ export async function deleteCreditCardAction(formData: FormData): Promise<void> 
   revalidatePath("/", "layout");
 }
 
-export async function getCardTransactionsAction(cardId: string): Promise<Transaction[]> {
-  const user = await requireUser();
-  const id = String(cardId ?? "").trim();
-  if (!id) return [];
-  const rows = await sql`
-    SELECT id FROM accounts
-    WHERE id = ${id} AND user_id = ${user.id} AND type = 'credit'
-    LIMIT 1`;
-  if (rows.length === 0) return [];
-  return getTransactions(user.id, { accountId: id });
-}
 
 export async function saveCategoryAction(
   _prev: ActionState,
