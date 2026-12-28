@@ -206,6 +206,52 @@ export async function saveTransactionAction(
   return { ok: true };
 }
 
+async function reconcileCardInvoicePayments(userId: string): Promise<void> {
+  const invoices = await sql`
+    SELECT id, account_id, to_char(due_date, 'YYYY-MM-DD') AS due_date, total_cents
+    FROM credit_card_invoices
+    WHERE user_id = ${userId}
+      AND payment_transaction_id IS NULL
+      AND due_date IS NOT NULL`;
+  for (const invoice of invoices) {
+    if (invoice.total_cents == null) continue;
+    const dueDate = String(invoice.due_date);
+    const invoiceId = String(invoice.id);
+    const matches = await sql`
+      SELECT t.id
+      FROM transactions t
+      JOIN accounts a ON a.id = t.account_id
+      WHERE t.user_id = ${userId}
+        AND a.type <> 'credit'
+        AND t.type IN ('expense', 'transfer')
+        AND t.amount_cents = ${Number(invoice.total_cents)}
+        AND t.date >= ${dueDate}::date - interval '10 days'
+        AND t.date <= ${dueDate}::date + interval '15 days'
+        AND NOT EXISTS (
+          SELECT 1 FROM credit_card_invoices other
+          WHERE other.payment_transaction_id = t.id AND other.id <> ${invoiceId}::uuid
+        )
+      ORDER BY
+        CASE WHEN t.description ~* '(pag|boleto|fatura|cartao|elo)' THEN 0 ELSE 1 END,
+        abs(t.date - ${dueDate}::date),
+        t.created_at DESC
+      LIMIT 1`;
+    const paymentId = matches[0]?.id ? String(matches[0].id) : "";
+    if (!paymentId) continue;
+    await sql`
+      UPDATE credit_card_invoices
+      SET payment_transaction_id = ${paymentId}::uuid
+      WHERE id = ${invoiceId}::uuid AND user_id = ${userId}`;
+  }
+  await sql`
+    UPDATE transactions t
+    SET type = 'transfer', category_id = NULL, transfer_account_id = ci.account_id
+    FROM credit_card_invoices ci
+    WHERE ci.user_id = ${userId}
+      AND ci.payment_transaction_id = t.id
+      AND t.type = 'expense'`;
+}
+
 export async function importTransactionsAction(
   _prev: ImportActionState,
   formData: FormData,
@@ -388,6 +434,7 @@ export async function importTransactionsAction(
             )`;
     }
   }
+  await reconcileCardInvoicePayments(user.id);
   revalidatePath("/", "layout");
   const imported = inserted.length;
   return { ok: true, imported, skipped: rows.length - imported };
