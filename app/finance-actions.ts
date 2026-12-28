@@ -88,20 +88,17 @@ export async function importTransactionsAction(
   const accountId = text(formData, "account_id");
   if (!(await ownedAccount(user.id, accountId))) return fail("Selecione uma conta válida.");
 
+  const userCategories = await sql`
+    SELECT id, kind FROM categories WHERE user_id = ${user.id}`;
+  const categoryKind = new Map(
+    userCategories.map((r) => [String(r.id), String(r.kind) as "income" | "expense"]),
+  );
   const expenseCategoryId = text(formData, "category_expense_id");
   const incomeCategoryId = text(formData, "category_income_id");
-  const validCategory = async (categoryId: string, kind: "income" | "expense") => {
-    if (!categoryId) return null;
-    const rows = await sql`
-      SELECT id FROM categories
-      WHERE id = ${categoryId} AND user_id = ${user.id} AND kind = ${kind} LIMIT 1`;
-    return rows.length > 0 ? categoryId : undefined;
+  const defaultCategory = (type: "income" | "expense") => {
+    const id = type === "expense" ? expenseCategoryId : incomeCategoryId;
+    return id && categoryKind.get(id) === type ? id : null;
   };
-  const expenseCategory = await validCategory(expenseCategoryId, "expense");
-  const incomeCategory = await validCategory(incomeCategoryId, "income");
-  if (expenseCategory === undefined || incomeCategory === undefined) {
-    return fail("Selecione uma categoria válida.");
-  }
 
   let parsed: unknown;
   try {
@@ -129,6 +126,11 @@ export async function importTransactionsAction(
     if (!["income", "expense"].includes(type)) continue;
     if (!Number.isInteger(amount) || amount <= 0 || amount > 1_000_000_000_00) continue;
     if (!isValidISODate(date)) continue;
+    const providedCategory = typeof r.category_id === "string" ? r.category_id.trim() : "";
+    const categoryId =
+      providedCategory && categoryKind.get(providedCategory) === type
+        ? providedCategory
+        : defaultCategory(type as "income" | "expense");
     const providedId = typeof r.external_id === "string" ? r.external_id.trim().slice(0, 180) : "";
     const externalId =
       providedId ||
@@ -142,7 +144,7 @@ export async function importTransactionsAction(
       description,
       date,
       external_id: externalId,
-      category_id: type === "expense" ? expenseCategory : incomeCategory,
+      category_id: categoryId,
     });
   }
   if (rows.length === 0) return fail("Nenhum lançamento válido encontrado no arquivo.");

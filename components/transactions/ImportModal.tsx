@@ -42,6 +42,7 @@ export function ImportModal({
   const [incomeCategoryId, setIncomeCategoryId] = useState("");
   const [fileName, setFileName] = useState("");
   const [parsed, setParsed] = useState<ImportParseResult | null>(null);
+  const [rowCategories, setRowCategories] = useState<string[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
   const [loadingFile, setLoadingFile] = useState(false);
   const [state, formAction] = useActionState(importTransactionsAction, initial);
@@ -55,6 +56,7 @@ export function ImportModal({
     if (!file) return;
     setFileName(file.name);
     setParsed(null);
+    setRowCategories([]);
     setParseError(null);
     setLoadingFile(true);
     try {
@@ -62,6 +64,9 @@ export function ImportModal({
       const text = decodeImportFile(buffer);
       const result = parseImportFile(text, file.name);
       setParsed(result);
+      setRowCategories(
+        result.transactions.map((tx) => (tx.type === "expense" ? expenseCategoryId : incomeCategoryId)),
+      );
     } catch (err) {
       setParseError(
         err instanceof ImportParseError
@@ -75,6 +80,25 @@ export function ImportModal({
 
   const summary = parsed ? summarizeImport(parsed.transactions) : null;
   const listAccounts = activeAccounts.length > 0 ? activeAccounts : accounts;
+
+  function applyDefaultCategory(kind: "expense" | "income", categoryId: string) {
+    if (kind === "expense") setExpenseCategoryId(categoryId);
+    else setIncomeCategoryId(categoryId);
+    if (!parsed) return;
+    setRowCategories((prev) =>
+      parsed.transactions.map((tx, i) => (tx.type === kind ? categoryId : prev[i] ?? "")),
+    );
+  }
+
+  function setRowCategory(index: number, categoryId: string) {
+    setRowCategories((prev) => prev.map((c, i) => (i === index ? categoryId : c)));
+  }
+
+  const payload = parsed
+    ? JSON.stringify(
+        parsed.transactions.map((tx, i) => ({ ...tx, category_id: rowCategories[i] || null })),
+      )
+    : "";
 
   return (
     <Modal open={open} onClose={onClose} title="Importar extrato" wide>
@@ -114,11 +138,11 @@ export function ImportModal({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="label" htmlFor="import-category-expense">Categoria das despesas</label>
+              <label className="label" htmlFor="import-category-expense">Categoria padrão das despesas</label>
               <select
                 id="import-category-expense"
                 value={expenseCategoryId}
-                onChange={(e) => setExpenseCategoryId(e.target.value)}
+                onChange={(e) => applyDefaultCategory("expense", e.target.value)}
                 className="input"
               >
                 <option value="">Sem categoria</option>
@@ -128,11 +152,11 @@ export function ImportModal({
               </select>
             </div>
             <div>
-              <label className="label" htmlFor="import-category-income">Categoria das receitas</label>
+              <label className="label" htmlFor="import-category-income">Categoria padrão das receitas</label>
               <select
                 id="import-category-income"
                 value={incomeCategoryId}
-                onChange={(e) => setIncomeCategoryId(e.target.value)}
+                onChange={(e) => applyDefaultCategory("income", e.target.value)}
                 className="input"
               >
                 <option value="">Sem categoria</option>
@@ -179,6 +203,7 @@ export function ImportModal({
                     <tr>
                       <th className="px-3 py-2 font-semibold">Data</th>
                       <th className="px-3 py-2 font-semibold">Descrição</th>
+                      <th className="px-3 py-2 font-semibold">Categoria</th>
                       <th className="px-3 py-2 text-right font-semibold">Valor</th>
                     </tr>
                   </thead>
@@ -187,6 +212,19 @@ export function ImportModal({
                       <tr key={`${tx.date}-${i}`}>
                         <td className="whitespace-nowrap px-3 py-2 text-slate-500">{formatDateBR(tx.date)}</td>
                         <td className="max-w-0 truncate px-3 py-2 font-medium text-slate-800">{tx.description}</td>
+                        <td className="px-3 py-1.5">
+                          <select
+                            aria-label={`Categoria de ${tx.description}`}
+                            value={rowCategories[i] ?? ""}
+                            onChange={(e) => setRowCategory(i, e.target.value)}
+                            className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-emerald-500"
+                          >
+                            <option value="">Sem categoria</option>
+                            {(tx.type === "expense" ? expenseCategories : incomeCategories).map((c) => (
+                              <option key={c.id} value={c.id}>{c.name}</option>
+                            ))}
+                          </select>
+                        </td>
                         <td
                           className={`whitespace-nowrap px-3 py-2 text-right font-bold ${
                             tx.type === "income" ? "text-emerald-600" : "text-slate-800"
@@ -206,8 +244,8 @@ export function ImportModal({
                 </p>
               )}
               <p className="text-xs text-slate-500">
-                Arquivo selecionado: <span className="font-medium text-slate-700">{fileName}</span>. As categorias escolhidas
-                serão aplicadas a todas as despesas e receitas importadas.
+                Arquivo selecionado: <span className="font-medium text-slate-700">{fileName}</span>. Defina as categorias
+                padrão ou ajuste item a item na pré-visualização.
               </p>
             </div>
           )}
@@ -216,11 +254,7 @@ export function ImportModal({
             <input type="hidden" name="account_id" value={accountId} />
             <input type="hidden" name="category_expense_id" value={expenseCategoryId} />
             <input type="hidden" name="category_income_id" value={incomeCategoryId} />
-            <input
-              type="hidden"
-              name="transactions"
-              value={parsed ? JSON.stringify(parsed.transactions) : ""}
-            />
+            <input type="hidden" name="transactions" value={payload} />
             <button type="button" onClick={onClose} className="btn-secondary">Cancelar</button>
             <SubmitButton
               className="btn-primary"
