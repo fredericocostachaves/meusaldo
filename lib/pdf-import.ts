@@ -48,6 +48,7 @@ export async function extractPdfInvoice(
       }
       throw new PdfImportError("invalid_password", "Senha incorreta. Verifique e tente novamente.");
     }
+    console.error("Falha ao abrir PDF:", error);
     throw new PdfImportError(
       "invalid_pdf",
       "Não foi possível abrir o PDF. Verifique se o arquivo é um PDF válido.",
@@ -76,6 +77,7 @@ export async function extractPdfInvoice(
     return parseInvoicePdfText(text);
   } catch (error) {
     if (error instanceof ImportParseError) throw error;
+    console.error("Falha ao interpretar PDF:", error);
     throw new ImportParseError("Não foi possível extrair o texto da fatura em PDF.");
   } finally {
     await loadingTask.destroy();
