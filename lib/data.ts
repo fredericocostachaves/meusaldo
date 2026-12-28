@@ -79,6 +79,12 @@ export async function getAccounts(userId: string): Promise<Account[]> {
   }));
 }
 
+export type CardInvoicePayment = {
+  accountName: string;
+  date: string;
+  amountCents: number;
+};
+
 export async function getCardInvoiceTotal(
   userId: string,
   accountId: string,
@@ -90,6 +96,27 @@ export async function getCardInvoiceTotal(
     WHERE user_id = ${userId} AND account_id = ${accountId} AND month = ${month}
     LIMIT 1`;
   return rows.length > 0 ? n(rows[0].total_cents) : null;
+}
+
+export async function getCardInvoicePayment(
+  userId: string,
+  accountId: string,
+  month: string,
+): Promise<CardInvoicePayment | null> {
+  const rows = await sql`
+    SELECT a.name AS account_name, to_char(t.date, 'YYYY-MM-DD') AS date, t.amount_cents
+    FROM credit_card_invoices ci
+    JOIN transactions t ON t.id = ci.payment_transaction_id
+    JOIN accounts a ON a.id = t.account_id
+    WHERE ci.user_id = ${userId} AND ci.account_id = ${accountId} AND ci.month = ${month}
+    LIMIT 1`;
+  if (rows.length === 0) return null;
+  const r = rows[0];
+  return {
+    accountName: String(r.account_name),
+    date: String(r.date),
+    amountCents: n(r.amount_cents),
+  };
 }
 
 export async function getCategories(userId: string): Promise<Category[]> {

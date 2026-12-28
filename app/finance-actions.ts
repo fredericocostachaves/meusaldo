@@ -358,11 +358,34 @@ export async function importTransactionsAction(
         account.credit_closing_day == null ? null : Number(account.credit_closing_day),
         account.credit_due_day == null ? null : Number(account.credit_due_day),
       );
+      const paymentRows = await sql`
+        SELECT t.id
+        FROM transactions t
+        JOIN accounts a ON a.id = t.account_id
+        WHERE t.user_id = ${user.id}
+          AND a.type <> 'credit'
+          AND t.type = 'expense'
+          AND t.amount_cents = ${invoiceTotal}
+          AND t.date >= ${invoiceDueDate}::date - interval '10 days'
+          AND t.date <= ${invoiceDueDate}::date + interval '15 days'
+        ORDER BY
+          CASE WHEN t.description ~* '(pag|boleto|fatura|cartao|elo)' THEN 0 ELSE 1 END,
+          abs(t.date - ${invoiceDueDate}::date),
+          t.created_at DESC
+        LIMIT 1`;
+      const paymentTransactionId = paymentRows[0]?.id ? String(paymentRows[0].id) : "";
       await sql`
-        INSERT INTO credit_card_invoices (user_id, account_id, month, due_date, total_cents)
-        VALUES (${user.id}, ${accountId}, ${month}, ${invoiceDueDate}::date, ${invoiceTotal})
+        INSERT INTO credit_card_invoices
+          (user_id, account_id, month, due_date, total_cents, payment_transaction_id)
+        VALUES (${user.id}, ${accountId}, ${month}, ${invoiceDueDate}::date, ${invoiceTotal},
+                NULLIF(${paymentTransactionId}, '')::uuid)
         ON CONFLICT (account_id, month) DO UPDATE
-        SET due_date = EXCLUDED.due_date, total_cents = EXCLUDED.total_cents`;
+        SET due_date = EXCLUDED.due_date,
+            total_cents = EXCLUDED.total_cents,
+            payment_transaction_id = COALESCE(
+              EXCLUDED.payment_transaction_id,
+              credit_card_invoices.payment_transaction_id
+            )`;
     }
   }
   revalidatePath("/", "layout");

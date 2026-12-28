@@ -10,6 +10,7 @@ import { ImportModal } from "@/components/transactions/ImportModal";
 import { DeleteButton, Modal } from "@/components/ui";
 import { formatBRL, formatDateBR, monthLabel } from "@/lib/format";
 import type { Account, Category, Transaction } from "@/lib/types";
+import type { CardInvoicePayment } from "@/lib/data";
 
 export type CardInvoice = {
   cardId: string;
@@ -18,6 +19,7 @@ export type CardInvoice = {
   cycleEnd: string;
   transactions: Transaction[];
   invoiceTotalCents?: number | null;
+  payment?: CardInvoicePayment | null;
 };
 
 function cardUsage(card: Account) {
@@ -234,6 +236,12 @@ export function CardsView({
             {invoiceTotalFromFile && (
               <span className="text-xs text-slate-500">
                 Valor informado na fatura importada (soma dos lançamentos: {formatBRL(invoiceItemsTotal)}).
+              </span>
+            )}
+            {invoice.payment && (
+              <span className="text-xs text-slate-600">
+                Pagamento: {formatBRL(invoice.payment.amountCents)} · {invoice.payment.accountName} ·{" "}
+                {formatDateBR(invoice.payment.date)}
               </span>
             )}
           </div>

@@ -88,6 +88,9 @@ CREATE TABLE IF NOT EXISTS credit_card_invoices (
   UNIQUE (account_id, month)
 );
 
+ALTER TABLE credit_card_invoices
+  ADD COLUMN IF NOT EXISTS payment_transaction_id uuid REFERENCES transactions(id) ON DELETE SET NULL;
+
 CREATE TABLE IF NOT EXISTS budgets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
