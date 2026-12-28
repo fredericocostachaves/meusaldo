@@ -55,11 +55,15 @@ CREATE TABLE IF NOT EXISTS transactions (
   date date NOT NULL,
   notes text,
   transfer_account_id uuid REFERENCES accounts(id) ON DELETE SET NULL,
+  external_id text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS external_id text;
 CREATE INDEX IF NOT EXISTS transactions_user_date_idx ON transactions (user_id, date DESC);
 CREATE INDEX IF NOT EXISTS transactions_user_category_idx ON transactions (user_id, category_id);
+CREATE UNIQUE INDEX IF NOT EXISTS transactions_import_dedupe_idx
+  ON transactions (user_id, account_id, external_id) WHERE external_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS budgets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

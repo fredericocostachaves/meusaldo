@@ -1,10 +1,11 @@
 "use server";
 
+import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { isValidISODate, isValidMonth, parseAmountToCents } from "@/lib/format";
-import type { ActionState } from "@/lib/types";
+import type { ActionState, ImportActionState } from "@/lib/types";
 
 function text(formData: FormData, key: string): string {
   return String(formData.get(key) ?? "").trim();
@@ -77,6 +78,60 @@ export async function saveTransactionAction(
   }
   revalidatePath("/", "layout");
   return { ok: true };
+}
+
+export async function importTransactionsAction(
+  _prev: ImportActionState,
+  formData: FormData,
+): Promise<ImportActionState> {
+  const user = await requireUser();
+  const accountId = text(formData, "account_id");
+  if (!(await ownedAccount(user.id, accountId))) return fail("Selecione uma conta válida.");
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text(formData, "transactions"));
+  } catch {
+    return fail("Não foi possível ler os lançamentos do arquivo.");
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) return fail("Nenhum lançamento para importar.");
+  if (parsed.length > 5000) return fail("Limite de 5000 lançamentos por importação.");
+
+  const rows: { type: string; amount_cents: number; description: string; date: string; external_id: string }[] = [];
+  for (const item of parsed) {
+    const r = item as Record<string, unknown>;
+    const type = String(r.type ?? "");
+    const amount = Number(r.amount_cents);
+    const date = String(r.date ?? "");
+    const description = String(r.description ?? "").trim().slice(0, 120) || "Lançamento importado";
+    if (!["income", "expense"].includes(type)) continue;
+    if (!Number.isInteger(amount) || amount <= 0 || amount > 1_000_000_000_00) continue;
+    if (!isValidISODate(date)) continue;
+    const providedId = typeof r.external_id === "string" ? r.external_id.trim().slice(0, 180) : "";
+    const externalId =
+      providedId ||
+      `txt:${createHash("sha1")
+        .update(`${date}|${type}|${amount}|${description.toLowerCase()}`)
+        .digest("hex")
+        .slice(0, 32)}`;
+    rows.push({ type, amount_cents: amount, description, date, external_id: externalId });
+  }
+  if (rows.length === 0) return fail("Nenhum lançamento válido encontrado no arquivo.");
+
+  const inserted = await sql.query(
+    `INSERT INTO transactions
+       (user_id, type, amount_cents, description, date, account_id, category_id, transfer_account_id, external_id)
+     SELECT $1, x.type, x.amount_cents, x.description, x.date::date, $2, NULL, NULL, x.external_id
+     FROM jsonb_to_recordset($3::jsonb) AS x(
+       type text, amount_cents bigint, description text, date text, external_id text
+     )
+     ON CONFLICT (user_id, account_id, external_id) WHERE external_id IS NOT NULL DO NOTHING
+     RETURNING id`,
+    [user.id, accountId, JSON.stringify(rows)],
+  );
+  revalidatePath("/", "layout");
+  const imported = inserted.length;
+  return { ok: true, imported, skipped: rows.length - imported };
 }
 
 export async function deleteTransactionAction(formData: FormData): Promise<void> {

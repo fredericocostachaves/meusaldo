@@ -1,0 +1,422 @@
+export type ParsedImportTransaction = {
+  date: string; // YYYY-MM-DD
+  amount_cents: number;
+  type: "income" | "expense";
+  description: string;
+  external_id: string | null;
+};
+
+export type ImportParseResult = {
+  format: "ofx" | "ofc" | "txt";
+  transactions: ParsedImportTransaction[];
+  ignoredLines: number;
+};
+
+export class ImportParseError extends Error {}
+
+/** Decodifica o arquivo respeitando o charset informado no cabeçalho OFX/OFC. */
+export function decodeImportFile(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 500));
+  const charset = head.match(/CHARSET\s*:\s*([A-Za-z0-9_-]+)/i)?.[1]?.toLowerCase();
+  let encoding = "utf-8";
+  if (charset) {
+    if (charset === "1252" || charset === "windows-1252" || charset === "iso-8859-1" || charset === "latin1") {
+      encoding = "windows-1252";
+    } else if (charset === "utf-8" || charset === "utf8") {
+      encoding = "utf-8";
+    }
+  } else if (!head.includes("<OFX") && !head.includes("<OFC") && !head.includes("OFCH")) {
+    // Tenta UTF-8 estrito; se falhar, assume Windows-1252 (arquivos de bancos brasileiros).
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      encoding = "windows-1252";
+    }
+  }
+  return new TextDecoder(encoding).decode(bytes);
+}
+
+export function parseImportFile(text: string, fileName = ""): ImportParseResult {
+  const clean = text.replace(/^\uFEFF/, "");
+  const upper = clean.toUpperCase();
+  const isOfxLike =
+    /<STMTTRN>/i.test(clean) ||
+    /<OFX>/i.test(upper) ||
+    /<OFC>/i.test(upper) ||
+    /^OFCH:/m.test(upper) ||
+    /OFXHEADER\s*:/i.test(upper);
+  if (isOfxLike) {
+    const ext = fileName.toLowerCase().split(".").pop();
+    const format = ext === "ofc" || /OFCH\s*:/i.test(upper) || /<OFC>/i.test(upper) ? "ofc" : "ofx";
+    return parseOfx(clean, format);
+  }
+  const ext = fileName.toLowerCase().split(".").pop();
+  if (ext && ext !== "txt" && ext !== "csv" && ext !== "tsv") {
+    throw new ImportParseError("Formato não suportado. Envie um arquivo TXT, OFX ou OFC.");
+  }
+  return parseTxt(clean);
+}
+
+function normalizeDate(raw: string): string | null {
+  const value = raw.trim().replace(/^["']|["']$/g, "");
+  let y: number, m: number, d: number;
+  let match = value.match(/^(\d{4})[-/.]?(\d{2})[-/.]?(\d{2})/);
+  if (match) {
+    y = Number(match[1]);
+    m = Number(match[2]);
+    d = Number(match[3]);
+  } else if ((match = value.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/))) {
+    d = Number(match[1]);
+    m = Number(match[2]);
+    y = Number(match[3]);
+    if (y < 100) y += 2000;
+  } else if ((match = value.match(/^(\d{4})(\d{2})(\d{2})/))) {
+    y = Number(match[1]);
+    m = Number(match[2]);
+    d = Number(match[3]);
+  } else {
+    return null;
+  }
+  if (y < 1900 || y > 2200 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+function ofxDate(raw: string): string | null {
+  const digits = raw.trim().match(/^(\d{8})/)?.[1];
+  if (!digits) return normalizeDate(raw);
+  return normalizeDate(digits);
+}
+
+function parseOfx(text: string, format: "ofx" | "ofc"): ImportParseResult {
+  // OFX/OFC são SGML: basta localizar os blocos <STMTTRN>...</STMTTRN>.
+  // Alguns arquivos OFC usam <TRN>...</TRN>.
+  const blocks = text.match(/<(?:STMTTRN|TRN)>[\s\S]*?<\/(?:STMTTRN|TRN)>/gi) ?? [];
+  const transactions: ParsedImportTransaction[] = [];
+  let ignored = 0;
+
+  for (const block of blocks) {
+    const field = (tag: string) => {
+      const m = block.match(new RegExp(`<${tag}>\\s*([^<\\r\\n]+)`, "i"));
+      return m ? m[1].trim().replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">") : "";
+    };
+    const date = ofxDate(field("DTPOSTED") || field("DTUSER") || field("DTBOOK"));
+    const amountRaw = (field("TRNAMT") || field("AMT") || "").replace(/\s/g, "").replace(",", ".");
+    const amountNum = Number(amountRaw);
+    const descParts = [field("NAME"), field("MEMO")].filter(Boolean);
+    const description = (descParts.join(" - ") || field("PAYEE") || "Lançamento importado").slice(0, 120);
+    const fitid = field("FITID") || field("ID") || null;
+
+    if (!date || !Number.isFinite(amountNum) || amountNum === 0) {
+      ignored += 1;
+      continue;
+    }
+    const cents = Math.round(Math.abs(amountNum) * 100);
+    if (cents <= 0) {
+      ignored += 1;
+      continue;
+    }
+    transactions.push({
+      date,
+      amount_cents: cents,
+      type: amountNum < 0 ? "expense" : "income",
+      description,
+      external_id: fitid ? `${format}:${fitid}` : null,
+    });
+  }
+
+  if (transactions.length === 0 && blocks.length === 0) {
+    // Tenta linhas de lançamento que usam tags alternativas OFC (ex.: <STMTREC>)
+    throw new ImportParseError("Nenhum lançamento encontrado no arquivo. Verifique se é um extrato OFX/OFC válido.");
+  }
+  return { format, transactions, ignoredLines: ignored };
+}
+
+const MONEY_RE =
+  /^\(?\s*(?:R\$\s*)?[-+]?(?:(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?|\d+\.\d{1,2})\s*\)?[DC]?$/i;
+
+function parseMoney(raw: string): number | null {
+  let value = raw.trim().replace(/^["']|["']$/g, "").replace(/\s+/g, " ");
+  if (!value) return null;
+  let negative = false;
+  if (/^\(.*\)$/.test(value)) {
+    negative = true;
+    value = value.slice(1, -1).trim();
+  }
+  const suffix = value.match(/([DC])$/i);
+  if (suffix) {
+    if (suffix[1].toUpperCase() === "D") negative = true;
+    value = value.slice(0, -1).trim();
+  }
+  value = value.replace(/R\$/gi, "").trim();
+  if (value.startsWith("-")) {
+    negative = true;
+    value = value.slice(1).trim();
+  } else if (value.startsWith("+")) {
+    value = value.slice(1).trim();
+  }
+  if (!/^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?$|^\d+(?:\.\d{1,2})?$/.test(value)) return null;
+  const hasComma = value.includes(",");
+  const hasDot = value.includes(".");
+  let normalized = value;
+  if (hasComma && hasDot) normalized = value.replace(/\./g, "").replace(",", ".");
+  else if (hasComma) normalized = value.replace(",", ".");
+  else if (hasDot) {
+    // "1.234" com 3 casas é separador de milhar em formato brasileiro
+    const lastDot = value.split(".").pop() ?? "";
+    if (value.split(".").length === 2 && lastDot.length === 3 && /^\d+\.\d{3}$/.test(value)) {
+      normalized = value.replace(".", "");
+    }
+  }
+  const num = Number(normalized);
+  if (!Number.isFinite(num)) return null;
+  return negative ? -num : num;
+}
+
+function detectDelimiter(lines: string[]): string | null {
+  const sample = lines.slice(0, 20);
+  for (const delim of [";", "\t", "|"]) {
+    const count = sample.filter((l) => l.split(delim).length >= 3).length;
+    if (count >= Math.max(1, Math.floor(sample.length * 0.5))) return delim;
+  }
+  // CSV com vírgula: só usa se as linhas tiverem 3+ campos e o último parecer numérico com ponto decimal
+  const commaCount = sample.filter((l) => l.split(",").length >= 3).length;
+  if (commaCount >= Math.max(1, Math.floor(sample.length * 0.5))) {
+    const numericLast = sample.filter((l) => {
+      const parts = l.split(",");
+      const last = parts[parts.length - 1].trim();
+      return /^-?\d+(?:\.\d{2})?$/.test(last);
+    }).length;
+    if (numericLast >= Math.max(1, Math.floor(sample.length * 0.4))) return ",";
+  }
+  return null;
+}
+
+function normalizeHeader(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+type TxtColumns = {
+  dateIdx: number;
+  amountIdx: number;
+  descIdxs: number[];
+  dcIdx: number;
+  docIdx: number;
+};
+
+function detectTxtHeader(parts: string[]): TxtColumns | null {
+  let dateIdx = -1;
+  let amountIdx = -1;
+  let dcIdx = -1;
+  let docIdx = -1;
+  const descIdxs: number[] = [];
+  parts.forEach((raw, i) => {
+    const h = normalizeHeader(raw);
+    if (h === "data" || h.startsWith("data_") || h.startsWith("data ") || h === "dt") {
+      if (dateIdx === -1) dateIdx = i;
+    } else if (h.includes("valor")) {
+      if (amountIdx === -1) amountIdx = i;
+    } else if (
+      h.includes("historic") ||
+      h.includes("descri") ||
+      h.includes("lancamento") ||
+      h === "memo" ||
+      h.includes("estabelecimento") ||
+      h.includes("titulo")
+    ) {
+      descIdxs.push(i);
+    } else if (
+      h === "dc" ||
+      h === "d/c" ||
+      h.includes("deb_cred") ||
+      h.includes("deb/cred") ||
+      h === "tipo" ||
+      h === "natureza"
+    ) {
+      dcIdx = i;
+    } else if (h.includes("doc") || h.startsWith("nr_") || h.includes("numero")) {
+      docIdx = i;
+    }
+  });
+  if (dateIdx === -1 || amountIdx === -1 || descIdxs.length === 0) return null;
+  return { dateIdx, amountIdx, descIdxs, dcIdx, docIdx };
+}
+
+function parseTxt(text: string): ImportParseResult {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+$/, ""))
+    .filter((l) => l.trim().length > 0);
+  if (lines.length === 0) throw new ImportParseError("O arquivo está vazio.");
+
+  const delim = detectDelimiter(lines);
+  const transactions: ParsedImportTransaction[] = [];
+  let ignored = 0;
+
+  const cleanParts = (line: string) =>
+    line.split(delim as string).map((p) => p.trim().replace(/^["']|["']$/g, "").trim());
+
+  let columns: TxtColumns | null = null;
+  let skipFirst = false;
+  if (delim) {
+    const firstParts = cleanParts(lines[0]);
+    if (!firstParts.some((p) => normalizeDate(p))) {
+      columns = detectTxtHeader(firstParts);
+      skipFirst = true;
+    }
+  }
+
+  const pushTx = (
+    date: string,
+    signedAmount: number,
+    description: string,
+    externalId: string | null = null,
+  ) => {
+    if (/^saldo\s+(do\s+)?(dia|anterior|final|inicial|atual)\b/i.test(description.trim())) return;
+    const cents = Math.round(Math.abs(signedAmount) * 100);
+    if (cents <= 0) {
+      ignored += 1;
+      return;
+    }
+    transactions.push({
+      date,
+      amount_cents: cents,
+      type: signedAmount < 0 ? "expense" : "income",
+      description: (description.replace(/\s+/g, " ").trim() || "Lançamento importado").slice(0, 120),
+      external_id: externalId,
+    });
+  };
+
+  for (let lineIdx = skipFirst ? 1 : 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx];
+    let date: string | null = null;
+    let amount: number | null = null;
+    let description = "";
+    let externalId: string | null = null;
+
+    if (delim && columns) {
+      const parts = cleanParts(line);
+      date = normalizeDate(parts[columns.dateIdx] ?? "");
+      const amountRaw = parts[columns.amountIdx] ?? "";
+      const parsed = MONEY_RE.test(amountRaw) ? parseMoney(amountRaw) : null;
+      if (!date || parsed === null) {
+        ignored += 1;
+        continue;
+      }
+      amount = parsed;
+      let dc = (parts[columns.dcIdx] ?? "").toUpperCase();
+      if (dc && !/^[DC]$/.test(dc)) {
+        if (/^(D|DEB|DEBITO|DEBIT)/.test(dc)) dc = "D";
+        else if (/^(C|CRED|CREDITO|CREDIT)/.test(dc)) dc = "C";
+      }
+      if (dc === "D") amount = -Math.abs(amount);
+      else if (dc === "C") amount = Math.abs(amount);
+      description = columns.descIdxs.map((i) => parts[i] ?? "").filter(Boolean).join(" ");
+      const doc = columns.docIdx >= 0 ? (parts[columns.docIdx] ?? "").trim() : "";
+      if (doc && !/^0+$/.test(doc)) externalId = `txtdoc:${date}:${doc}`;
+    } else if (delim) {
+      const parts = cleanParts(line);
+      // Data: primeiro campo que contiver uma data
+      let dateIdx = -1;
+      for (let i = 0; i < parts.length; i++) {
+        const d = normalizeDate(parts[i]);
+        if (d) {
+          date = d;
+          dateIdx = i;
+          break;
+        }
+      }
+      if (!date) {
+        ignored += 1;
+        continue;
+      }
+      // Valor: último campo numérico (ignorando coluna D/C isolada)
+      let amountIdx = -1;
+      let dcSign = 0;
+      for (let i = parts.length - 1; i > dateIdx; i--) {
+        const p = parts[i];
+        if (/^[DC]$/i.test(p)) {
+          if (p.toUpperCase() === "D") dcSign = -1;
+          continue;
+        }
+        if (MONEY_RE.test(p)) {
+          const m = parseMoney(p);
+          if (m !== null) {
+            amount = m;
+            amountIdx = i;
+            break;
+          }
+        }
+      }
+      if (amount === null || amountIdx === -1) {
+        ignored += 1;
+        continue;
+      }
+      if (dcSign < 0 && amount > 0) amount = -amount;
+      const rest = parts.filter(
+        (_, i) => i !== dateIdx && i !== amountIdx && !/^[DC]$/i.test(parts[i]),
+      );
+      // Descarta colunas puramente numéricas (conta, número do documento)
+      const textParts = rest.filter((p) => p && !/^[\d.\-/]+$/.test(p));
+      description = (textParts.length > 0 ? textParts : rest).join(" ");
+      const maybeDoc = rest.find((p) => /^\d{3,}$/.test(p) && !/^0+$/.test(p));
+      if (maybeDoc) externalId = `txtdoc:${date}:${maybeDoc}`;
+    } else {
+      // Texto de largura fixa / separado por espaços
+      const trimmed = line.trim();
+      const dateMatch = trimmed.match(/^(\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{8})/);
+      if (!dateMatch) {
+        ignored += 1;
+        continue;
+      }
+      date = normalizeDate(dateMatch[1]);
+      const rest = trimmed.slice(dateMatch[0].length).trim();
+      // Remove hora opcional no início (ex.: 08:30)
+      const withoutTime = rest.replace(/^\d{1,2}:\d{2}(?::\d{2})?\s*/, "");
+      // Procura o valor no final da linha (opcionalmente com D/C depois)
+      const moneyMatch = withoutTime.match(
+        /(\(?\s*(?:R\$\s*)?[-+]?(?:(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?|\d+\.\d{1,2})\s*\)?[DC]?)\s*$/i,
+      );
+      if (!date || !moneyMatch) {
+        ignored += 1;
+        continue;
+      }
+      const parsed = parseMoney(moneyMatch[1]);
+      if (parsed === null) {
+        ignored += 1;
+        continue;
+      }
+      amount = parsed;
+      description = withoutTime.slice(0, moneyMatch.index).trim();
+    }
+
+    if (!date || amount === null) {
+      ignored += 1;
+      continue;
+    }
+    pushTx(date, amount, description, externalId);
+  }
+
+  if (transactions.length === 0) {
+    throw new ImportParseError(
+      "Nenhum lançamento reconhecido no TXT. Use linhas com data (dd/mm/aaaa) e valor (ex.: 15/01/2026;Supermercado;-123,45).",
+    );
+  }
+  return { format: "txt", transactions, ignoredLines: ignored };
+}
+
+export function summarizeImport(transactions: ParsedImportTransaction[]) {
+  let income = 0;
+  let expense = 0;
+  for (const t of transactions) {
+    if (t.type === "income") income += t.amount_cents;
+    else expense += t.amount_cents;
+  }
+  return { count: transactions.length, income, expense };
+}

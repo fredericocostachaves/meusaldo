@@ -79,6 +79,11 @@ export type ActionState = {
   error?: string;
 };
 
+export type ImportActionState = ActionState & {
+  imported?: number;
+  skipped?: number;
+};
+
 export const ACCOUNT_TYPES: Record<AccountType, string> = {
   checking: "Conta corrente",
   savings: "Poupança",

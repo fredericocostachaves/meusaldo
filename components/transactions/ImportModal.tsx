@@ -1,0 +1,198 @@
+"use client";
+
+import { useActionState, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { importTransactionsAction } from "@/app/finance-actions";
+import { FormError, Modal, SubmitButton } from "@/components/ui";
+import { formatBRL, formatDateBR } from "@/lib/format";
+import {
+  decodeImportFile,
+  ImportParseError,
+  parseImportFile,
+  summarizeImport,
+  type ImportParseResult,
+} from "@/lib/import-parse";
+import type { Account, ImportActionState } from "@/lib/types";
+
+const initial: ImportActionState = {};
+const FORMAT_LABEL = { ofx: "OFX", ofc: "OFC", txt: "TXT" } as const;
+const PREVIEW_LIMIT = 80;
+
+export function ImportModal({
+  open,
+  onClose,
+  accounts,
+  defaultAccountId,
+}: {
+  open: boolean;
+  onClose: () => void;
+  accounts: Account[];
+  defaultAccountId?: string;
+}) {
+  const router = useRouter();
+  const activeAccounts = accounts.filter((a) => !a.archived);
+  const [accountId, setAccountId] = useState(
+    defaultAccountId || activeAccounts[0]?.id || accounts[0]?.id || "",
+  );
+  const [fileName, setFileName] = useState("");
+  const [parsed, setParsed] = useState<ImportParseResult | null>(null);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [loadingFile, setLoadingFile] = useState(false);
+  const [state, formAction] = useActionState(importTransactionsAction, initial);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (state.ok) router.refresh();
+  }, [state.ok, router]);
+
+  async function handleFile(file: File | undefined) {
+    if (!file) return;
+    setFileName(file.name);
+    setParsed(null);
+    setParseError(null);
+    setLoadingFile(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const text = decodeImportFile(buffer);
+      const result = parseImportFile(text, file.name);
+      setParsed(result);
+    } catch (err) {
+      setParseError(
+        err instanceof ImportParseError
+          ? err.message
+          : "Não foi possível ler o arquivo. Verifique se ele é um TXT, OFX ou OFC válido.",
+      );
+    } finally {
+      setLoadingFile(false);
+    }
+  }
+
+  const summary = parsed ? summarizeImport(parsed.transactions) : null;
+  const listAccounts = activeAccounts.length > 0 ? activeAccounts : accounts;
+
+  return (
+    <Modal open={open} onClose={onClose} title="Importar extrato" wide>
+      {state.ok ? (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            <p className="font-semibold">
+              {state.imported} lançamento(s) importado(s) com sucesso.
+            </p>
+            {!!state.skipped && (
+              <p className="mt-1 text-emerald-700">
+                {state.skipped} lançamento(s) já existiam na conta e foram ignorados.
+              </p>
+            )}
+          </div>
+          <div className="flex justify-end">
+            <button type="button" onClick={onClose} className="btn-primary">Concluir</button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div>
+            <label className="label" htmlFor="import-account">Conta de destino</label>
+            <select
+              id="import-account"
+              name="account_id"
+              value={accountId}
+              onChange={(e) => setAccountId(e.target.value)}
+              className="input"
+            >
+              <option value="" disabled>Selecione...</option>
+              {listAccounts.map((a) => (
+                <option key={a.id} value={a.id}>{a.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="label" htmlFor="import-file">Arquivo (TXT, OFX ou OFC)</label>
+            <input
+              ref={inputRef}
+              id="import-file"
+              type="file"
+              accept=".txt,.ofx,.ofc,.csv,text/plain"
+              onChange={(e) => handleFile(e.target.files?.[0])}
+              className="block w-full cursor-pointer rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3.5 py-4 text-sm text-slate-600 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-emerald-600 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-white hover:border-emerald-400"
+            />
+            <p className="mt-1.5 text-xs text-slate-500">
+              Extratos bancários em OFX/OFC ou TXT com data e valor (ex.: 15/01/2026;Supermercado;-123,45).
+            </p>
+          </div>
+
+          {loadingFile && <p className="text-sm text-slate-500">Lendo arquivo...</p>}
+          <FormError error={parseError ?? state.error} />
+
+          {parsed && summary && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-slate-50 px-3.5 py-2.5 text-sm">
+                <span className="badge bg-emerald-100 text-emerald-700">{FORMAT_LABEL[parsed.format]}</span>
+                <span className="font-semibold text-slate-800">{summary.count} lançamento(s)</span>
+                <span className="text-emerald-600">Receitas: {formatBRL(summary.income)}</span>
+                <span className="text-rose-600">Despesas: {formatBRL(summary.expense)}</span>
+                {parsed.ignoredLines > 0 && (
+                  <span className="text-slate-500">{parsed.ignoredLines} linha(s) ignorada(s)</span>
+                )}
+              </div>
+
+              <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-50 text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold">Data</th>
+                      <th className="px-3 py-2 font-semibold">Descrição</th>
+                      <th className="px-3 py-2 text-right font-semibold">Valor</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {parsed.transactions.slice(0, PREVIEW_LIMIT).map((tx, i) => (
+                      <tr key={`${tx.date}-${i}`}>
+                        <td className="whitespace-nowrap px-3 py-2 text-slate-500">{formatDateBR(tx.date)}</td>
+                        <td className="max-w-0 truncate px-3 py-2 font-medium text-slate-800">{tx.description}</td>
+                        <td
+                          className={`whitespace-nowrap px-3 py-2 text-right font-bold ${
+                            tx.type === "income" ? "text-emerald-600" : "text-slate-800"
+                          }`}
+                        >
+                          {tx.type === "income" ? "+" : "−"}
+                          {formatBRL(tx.amount_cents)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {parsed.transactions.length > PREVIEW_LIMIT && (
+                <p className="text-xs text-slate-500">
+                  Exibindo os primeiros {PREVIEW_LIMIT} de {parsed.transactions.length} lançamentos.
+                </p>
+              )}
+              <p className="text-xs text-slate-500">
+                Arquivo selecionado: <span className="font-medium text-slate-700">{fileName}</span>. Lançamentos importados
+                entram sem categoria e podem ser editados depois.
+              </p>
+            </div>
+          )}
+
+          <form action={formAction} className="flex justify-end gap-2 pt-1">
+            <input type="hidden" name="account_id" value={accountId} />
+            <input
+              type="hidden"
+              name="transactions"
+              value={parsed ? JSON.stringify(parsed.transactions) : ""}
+            />
+            <button type="button" onClick={onClose} className="btn-secondary">Cancelar</button>
+            <SubmitButton
+              className="btn-primary"
+              pendingLabel="Importando..."
+              disabled={!parsed || !accountId}
+            >
+              {parsed ? `Importar ${parsed.transactions.length} lançamento(s)` : "Importar"}
+            </SubmitButton>
+          </form>
+        </div>
+      )}
+    </Modal>
+  );
+}

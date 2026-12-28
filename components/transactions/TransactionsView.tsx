@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { deleteTransactionAction } from "@/app/finance-actions";
 import { MonthPicker } from "@/components/MonthPicker";
 import { DeleteButton, Modal } from "@/components/ui";
+import { ImportModal } from "@/components/transactions/ImportModal";
 import { TransactionForm } from "@/components/transactions/TransactionForm";
 import { formatBRL, formatDateBR } from "@/lib/format";
 import type { Account, Category, Transaction } from "@/lib/types";
@@ -35,8 +36,10 @@ export function TransactionsView({
   const router = useRouter();
   const pathname = usePathname();
   const [createOpen, setCreateOpen] = useState(openNew);
+  const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const closeCreate = useCallback(() => setCreateOpen(false), []);
+  const closeImport = useCallback(() => setImportOpen(false), []);
   const closeEdit = useCallback(() => setEditing(null), []);
 
   function pushFilters(next: Partial<TransactionFiltersUI>) {
@@ -61,6 +64,9 @@ export function TransactionsView({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <MonthPicker month={month} params={filters} />
+          <button type="button" onClick={() => setImportOpen(true)} className="btn-secondary text-sm">
+            Importar
+          </button>
           <button type="button" onClick={() => setCreateOpen(true)} className="btn-primary text-sm">
             + Novo lançamento
           </button>
@@ -199,6 +205,15 @@ export function TransactionsView({
           onDone={closeCreate}
         />
       </Modal>
+
+      {importOpen && (
+        <ImportModal
+          open={importOpen}
+          onClose={closeImport}
+          accounts={accounts}
+          defaultAccountId={filters.account}
+        />
+      )}
 
       <Modal open={editing !== null} onClose={closeEdit} title="Editar lançamento" wide>
         {editing && (
