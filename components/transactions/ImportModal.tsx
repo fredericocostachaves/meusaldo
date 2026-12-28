@@ -26,7 +26,6 @@ import type { CategoryHistory } from "@/lib/data";
 
 const initial: ImportActionState = {};
 const FORMAT_LABEL = { ofx: "OFX", ofc: "OFC", txt: "TXT", pdf: "PDF" } as const;
-const PREVIEW_LIMIT = 80;
 
 function sortByPurchaseDateDesc(transactions: ImportParseResult["transactions"]) {
   return transactions
@@ -64,9 +63,11 @@ export function ImportModal({
   const [incomeCategoryId, setIncomeCategoryId] = useState("");
   const [fileName, setFileName] = useState("");
   const [parsed, setParsed] = useState<ImportParseResult | null>(null);
-  const [showAll, setShowAll] = useState(false);
   const [rowCategories, setRowCategories] = useState<string[]>([]);
   const [rowOutOfPattern, setRowOutOfPattern] = useState<boolean[]>([]);
+  const [filterText, setFilterText] = useState("");
+  const [filterCategoryId, setFilterCategoryId] = useState("");
+  const [filterOutOfPattern, setFilterOutOfPattern] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [loadingFile, setLoadingFile] = useState(false);
   const [pendingPdf, setPendingPdf] = useState<File | null>(null);
@@ -141,7 +142,9 @@ export function ImportModal({
       transactions: sortByPurchaseDateDesc(rawResult.transactions),
     };
     setParsed(result);
-    setShowAll(false);
+    setFilterText("");
+    setFilterCategoryId("");
+    setFilterOutOfPattern(false);
     touchedRowsRef.current = new Set();
     const local = result.transactions.map((tx) => {
       const defaultCategory = tx.type === "expense" ? expenseCategoryId : incomeCategoryId;
@@ -214,9 +217,11 @@ export function ImportModal({
     setAiNotes({});
     setFileName(file.name);
     setParsed(null);
-    setShowAll(false);
     setRowCategories([]);
     setRowOutOfPattern([]);
+    setFilterText("");
+    setFilterCategoryId("");
+    setFilterOutOfPattern(false);
     setParseError(null);
     setNeedsPassword(false);
     setPdfPassword("");
@@ -302,6 +307,35 @@ export function ImportModal({
         })),
       )
     : "";
+
+  const normalizedFilterText = normalizeImportText(filterText);
+  const hasActiveFilter =
+    normalizedFilterText !== "" ||
+    filterCategoryId !== "" ||
+    filterOutOfPattern;
+  const visibleRows = parsed
+    ? parsed.transactions
+        .map((tx, index) => ({ tx, index }))
+        .filter(({ tx, index }) => {
+          if (normalizedFilterText) {
+            const haystack = normalizeImportText(`${tx.description} ${tx.city ?? ""}`);
+            if (!haystack.includes(normalizedFilterText)) return false;
+          }
+          if (filterCategoryId === "__none__") {
+            if (rowCategories[index]) return false;
+          } else if (filterCategoryId && rowCategories[index] !== filterCategoryId) {
+            return false;
+          }
+          if (filterOutOfPattern && !(rowOutOfPattern[index] ?? false)) return false;
+          return true;
+        })
+    : [];
+
+  function clearFilters() {
+    setFilterText("");
+    setFilterCategoryId("");
+    setFilterOutOfPattern(false);
+  }
 
   return (
     <Modal
@@ -473,11 +507,65 @@ export function ImportModal({
                 </div>
               )}
 
+              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,220px)]">
+                <input
+                  type="search"
+                  value={filterText}
+                  onChange={(e) => setFilterText(e.target.value)}
+                  placeholder="Filtrar por descrição ou cidade..."
+                  aria-label="Filtrar lançamentos"
+                  className="input"
+                />
+                <select
+                  aria-label="Filtrar por categoria"
+                  value={filterCategoryId}
+                  onChange={(e) => setFilterCategoryId(e.target.value)}
+                  className="input"
+                >
+                  <option value="">Todas as categorias</option>
+                  <option value="__none__">Sem categoria</option>
+                  <optgroup label="Despesas">
+                    {expenseCategories.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Receitas">
+                    {incomeCategories.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </optgroup>
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-500">
+                <span>
+                  {hasActiveFilter
+                    ? `Mostrando ${visibleRows.length} de ${parsed.transactions.length} lançamentos, ordenados por data da compra (mais recentes primeiro).`
+                    : `Exibindo todos os ${parsed.transactions.length} lançamentos, ordenados por data da compra (mais recentes primeiro).`}
+                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex cursor-pointer items-center gap-1.5 font-medium text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={filterOutOfPattern}
+                      onChange={(e) => setFilterOutOfPattern(e.target.checked)}
+                      className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-emerald-600"
+                    />
+                    Somente fora do padrão
+                  </label>
+                  {hasActiveFilter && (
+                    <button type="button" onClick={clearFilters} className="font-medium text-emerald-700 hover:underline">
+                      Limpar filtros
+                    </button>
+                  )}
+                </div>
+              </div>
+              {visibleRows.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+                  Nenhum lançamento corresponde aos filtros.
+                </p>
+              ) : (
               <ul className="space-y-2">
-                {(showAll
-                  ? parsed.transactions
-                  : parsed.transactions.slice(0, PREVIEW_LIMIT)
-                ).map((tx, i) => (
+                {visibleRows.map(({ tx, index: i }) => (
                   <li
                     key={`${tx.date}-${i}`}
                     className="rounded-xl border border-slate-200 bg-white p-3"
@@ -545,23 +633,6 @@ export function ImportModal({
                   </li>
                 ))}
               </ul>
-              {parsed.transactions.length > PREVIEW_LIMIT && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-slate-500">
-                    {showAll
-                      ? `Exibindo todos os ${parsed.transactions.length} lançamentos, ordenados por data da compra (mais recentes primeiro).`
-                      : `Exibindo os primeiros ${PREVIEW_LIMIT} de ${parsed.transactions.length} lançamentos, ordenados por data da compra (mais recentes primeiro).`}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowAll((v) => !v)}
-                    className="btn-secondary shrink-0 text-xs"
-                  >
-                    {showAll
-                      ? "Mostrar menos"
-                      : `Ver todos os ${parsed.transactions.length} lançamentos`}
-                  </button>
-                </div>
               )}
               <p className="text-xs text-slate-500">
                 Arquivo selecionado: <span className="font-medium text-slate-700">{fileName}</span>. As categorias são
