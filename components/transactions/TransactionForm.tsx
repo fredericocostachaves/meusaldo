@@ -101,7 +101,9 @@ export function TransactionForm({
           <select id="tx-account" name="account_id" required defaultValue={tx?.account_id ?? ""} className="input">
             <option value="" disabled>Selecione...</option>
             {activeAccounts.map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
+              <option key={a.id} value={a.id}>
+                {a.name}{a.type === "credit" ? " (cartão)" : ""}
+              </option>
             ))}
           </select>
         </div>
@@ -118,7 +120,9 @@ export function TransactionForm({
             >
               <option value="" disabled>Selecione...</option>
               {activeAccounts.map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
+                <option key={a.id} value={a.id}>
+                  {a.name}{a.type === "credit" ? " (cartão)" : ""}
+                </option>
               ))}
             </select>
           </div>

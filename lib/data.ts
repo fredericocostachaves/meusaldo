@@ -17,6 +17,7 @@ const n = (v: unknown) => Number(v ?? 0);
 export async function getAccounts(userId: string): Promise<Account[]> {
   const rows = await sql`
     SELECT a.id, a.name, a.type, a.initial_balance_cents, a.color, a.archived,
+      a.credit_limit_cents, a.credit_brand, a.credit_closing_day, a.credit_due_day,
       (a.initial_balance_cents
         + COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'income' AND t.account_id = a.id), 0)
         - COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'expense' AND t.account_id = a.id), 0)
@@ -34,6 +35,10 @@ export async function getAccounts(userId: string): Promise<Account[]> {
     color: String(r.color),
     archived: Boolean(r.archived),
     balance_cents: n(r.balance_cents),
+    credit_limit_cents: r.credit_limit_cents == null ? null : n(r.credit_limit_cents),
+    credit_brand: (r.credit_brand as string | null) ?? null,
+    credit_closing_day: r.credit_closing_day == null ? null : Number(r.credit_closing_day),
+    credit_due_day: r.credit_due_day == null ? null : Number(r.credit_due_day),
   }));
 }
 

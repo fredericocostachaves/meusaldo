@@ -96,7 +96,10 @@ export async function saveAccountAction(
   const balance = parseAmountToCents(formData.get("initial_balance"));
 
   if (name.length < 1 || name.length > 60) return fail("Informe um nome para a conta.");
-  if (!["checking", "savings", "cash", "credit", "investment"].includes(type)) {
+  if (type === "credit") {
+    return fail("Cadastre cartões de crédito na seção Cartões.");
+  }
+  if (!["checking", "savings", "cash", "investment"].includes(type)) {
     return fail("Tipo de conta inválido.");
   }
   if (!Number.isFinite(balance)) return fail("Saldo inicial inválido.");
@@ -122,6 +125,64 @@ export async function deleteAccountAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   const id = text(formData, "id");
   await sql`DELETE FROM accounts WHERE id = ${id} AND user_id = ${user.id}`;
+  revalidatePath("/", "layout");
+}
+
+function parseDay(value: string): number | null | "invalid" {
+  if (!value) return null;
+  if (!/^\d{1,2}$/.test(value)) return "invalid";
+  const day = Number(value);
+  return day >= 1 && day <= 31 ? day : "invalid";
+}
+
+export async function saveCreditCardAction(
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const user = await requireUser();
+  const id = text(formData, "id");
+  const name = text(formData, "name");
+  const brand = text(formData, "credit_brand") || null;
+  const color = text(formData, "color") || "#6366f1";
+  const archived = formData.get("archived") === "on";
+  const limitRaw = text(formData, "credit_limit");
+  const limit = limitRaw ? parseAmountToCents(limitRaw) : 0;
+  const closingDay = parseDay(text(formData, "credit_closing_day"));
+  const dueDay = parseDay(text(formData, "credit_due_day"));
+
+  if (name.length < 1 || name.length > 60) return fail("Informe um nome para o cartão.");
+  if (brand && brand.length > 40) return fail("Nome da bandeira muito longo.");
+  if (limitRaw && (!Number.isFinite(limit) || limit < 0)) return fail("Limite inválido.");
+  if (closingDay === "invalid") return fail("Dia de fechamento deve estar entre 1 e 31.");
+  if (dueDay === "invalid") return fail("Dia de vencimento deve estar entre 1 e 31.");
+
+  const limitValue = limit > 0 ? limit : null;
+
+  if (id) {
+    const rows = await sql`
+      UPDATE accounts
+      SET name = ${name}, color = ${color}, archived = ${archived},
+          credit_limit_cents = ${limitValue}, credit_brand = ${brand},
+          credit_closing_day = ${closingDay}, credit_due_day = ${dueDay}
+      WHERE id = ${id} AND user_id = ${user.id} AND type = 'credit'
+      RETURNING id`;
+    if (rows.length === 0) return fail("Cartão não encontrado.");
+  } else {
+    await sql`
+      INSERT INTO accounts
+        (user_id, name, type, initial_balance_cents, color,
+         credit_limit_cents, credit_brand, credit_closing_day, credit_due_day)
+      VALUES (${user.id}, ${name}, 'credit', 0, ${color},
+              ${limitValue}, ${brand}, ${closingDay}, ${dueDay})`;
+  }
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export async function deleteCreditCardAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const id = text(formData, "id");
+  await sql`DELETE FROM accounts WHERE id = ${id} AND user_id = ${user.id} AND type = 'credit'`;
   revalidatePath("/", "layout");
 }
 

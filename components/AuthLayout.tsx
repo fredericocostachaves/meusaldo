@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { CONTACT_EMAIL, CONTACT_MAILTO } from "@/lib/contact";
 
 export function AuthLayout({
   title,
@@ -33,6 +34,12 @@ export function AuthLayout({
           <p className="mb-6 mt-1.5 text-sm text-slate-600">{subtitle}</p>
           {children}
         </div>
+        <p className="mt-6 text-center text-xs text-slate-500">
+          Precisa de ajuda?{" "}
+          <a href={CONTACT_MAILTO} className="font-medium text-emerald-700 hover:underline">
+            {CONTACT_EMAIL}
+          </a>
+        </p>
       </div>
     </div>
   );

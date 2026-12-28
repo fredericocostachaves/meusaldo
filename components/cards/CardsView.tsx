@@ -1,0 +1,146 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { deleteCreditCardAction } from "@/app/actions";
+import { CardForm } from "@/components/cards/CardForm";
+import { DeleteButton, Modal } from "@/components/ui";
+import { formatBRL } from "@/lib/format";
+import type { Account } from "@/lib/types";
+
+function cardUsage(card: Account) {
+  const used = Math.max(0, -card.balance_cents);
+  const limit = card.credit_limit_cents ?? 0;
+  return { used, limit, available: Math.max(0, limit - used) };
+}
+
+export function CardsView({ cards }: { cards: Account[] }) {
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<Account | null>(null);
+  const closeCreate = useCallback(() => setCreateOpen(false), []);
+  const closeEdit = useCallback(() => setEditing(null), []);
+
+  const active = cards.filter((c) => !c.archived);
+  const activeUsage = active.map(cardUsage);
+  const totalUsed = activeUsage.reduce((sum, u) => sum + u.used, 0);
+  const totalLimit = activeUsage.reduce((sum, u) => sum + u.limit, 0);
+  const totalAvailable = activeUsage.reduce((sum, u) => sum + u.available, 0);
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Cartões de crédito</h1>
+          <p className="mt-1 text-sm text-slate-500">Cadastre seus cartões e acompanhe limite e fatura atual.</p>
+        </div>
+        <button type="button" onClick={() => setCreateOpen(true)} className="btn-primary text-sm">
+          + Novo cartão
+        </button>
+      </div>
+
+      <div className="card grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Fatura atual</p>
+          <p className="mt-1 text-3xl font-extrabold tracking-tight text-rose-600">{formatBRL(totalUsed)}</p>
+        </div>
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Limite total</p>
+          <p className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">
+            {totalLimit > 0 ? formatBRL(totalLimit) : "—"}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Limite disponível</p>
+          <p className="mt-1 text-2xl font-extrabold tracking-tight text-emerald-600">
+            {totalLimit > 0 ? formatBRL(totalAvailable) : "—"}
+          </p>
+        </div>
+        <div className="sm:text-right">
+          <p className="text-sm text-slate-500">
+            <span className="font-bold text-slate-800">{active.length}</span> cartão(ões) ativo(s)
+          </p>
+          <p className="text-sm text-slate-500">
+            <span className="font-bold text-slate-800">{cards.length - active.length}</span> arquivado(s)
+          </p>
+        </div>
+      </div>
+
+      {cards.length === 0 ? (
+        <div className="card flex flex-col items-center px-6 py-16 text-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-2xl">💳</span>
+          <p className="mt-4 font-semibold text-slate-800">Nenhum cartão cadastrado</p>
+          <p className="mt-1 max-w-sm text-sm text-slate-500">Cadastre seu primeiro cartão de crédito para acompanhar limite e fatura.</p>
+          <button type="button" onClick={() => setCreateOpen(true)} className="btn-primary mt-5 text-sm">+ Novo cartão</button>
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {cards.map((card) => {
+            const { used, limit, available } = cardUsage(card);
+            const pct = limit > 0 ? Math.round((used / limit) * 100) : 0;
+            return (
+              <div key={card.id} className={`card overflow-hidden ${card.archived ? "opacity-60" : ""}`}>
+                <div className="h-1.5 w-full" style={{ background: card.color }} />
+                <div className="p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate text-base font-bold text-slate-900">{card.name}</p>
+                      <p className="mt-0.5 text-xs font-medium text-slate-500">
+                        {card.credit_brand || "Cartão de crédito"}
+                      </p>
+                    </div>
+                    {card.archived && <span className="badge shrink-0 bg-slate-100 text-slate-500">Arquivado</span>}
+                  </div>
+
+                  <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-400">Fatura atual</p>
+                  <p className={`text-2xl font-extrabold tracking-tight ${used > 0 ? "text-rose-600" : "text-slate-900"}`}>
+                    {formatBRL(used)}
+                  </p>
+
+                  {limit > 0 ? (
+                    <div className="mt-3">
+                      <div className="mb-1.5 flex items-center justify-between text-xs">
+                        <span className="text-slate-500">Disponível: <strong className="text-slate-700">{formatBRL(available)}</strong></span>
+                        <span className={`font-semibold ${pct > 100 ? "text-rose-600" : "text-slate-500"}`}>{pct}% de {formatBRL(limit)}</span>
+                      </div>
+                      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${Math.min(100, pct)}%`, background: pct > 100 ? "#e11d48" : card.color }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-slate-500">Limite não informado</p>
+                  )}
+
+                  {(card.credit_closing_day || card.credit_due_day) && (
+                    <p className="mt-3 text-xs text-slate-500">
+                      {card.credit_closing_day ? `Fecha dia ${card.credit_closing_day}` : ""}
+                      {card.credit_closing_day && card.credit_due_day ? " · " : ""}
+                      {card.credit_due_day ? `Vence dia ${card.credit_due_day}` : ""}
+                    </p>
+                  )}
+
+                  <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-4">
+                    <button type="button" onClick={() => setEditing(card)} className="btn-secondary btn-sm">Editar</button>
+                    <DeleteButton
+                      action={deleteCreditCardAction}
+                      id={card.id}
+                      confirmText={`Excluir o cartão "${card.name}"? Todos os lançamentos vinculados a ele também serão excluídos.`}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Modal open={createOpen} onClose={closeCreate} title="Novo cartão de crédito">
+        <CardForm card={null} onDone={closeCreate} />
+      </Modal>
+      <Modal open={editing !== null} onClose={closeEdit} title="Editar cartão de crédito">
+        {editing && <CardForm card={editing} onDone={closeEdit} />}
+      </Modal>
+    </div>
+  );
+}

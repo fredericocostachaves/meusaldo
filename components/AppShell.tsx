@@ -4,11 +4,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { logoutAction } from "@/app/actions";
+import { CONTACT_EMAIL, CONTACT_MAILTO } from "@/lib/contact";
 
 const NAV = [
   { href: "/dashboard", label: "Visão geral", icon: "M3 13h8V3H3v10Zm10 8h8V11h-8v10ZM3 21h8v-6H3v6Zm10-18v6h8V3h-8Z" },
   { href: "/transactions", label: "Lançamentos", icon: "M7 7h10M7 12h10M7 17h6M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" },
   { href: "/accounts", label: "Contas", icon: "M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 4h18M16 15h2" },
+  { href: "/cards", label: "Cartões", icon: "M2 8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8Zm0 3h20M6 15h4" },
   { href: "/budgets", label: "Orçamentos", icon: "M12 3a9 9 0 1 0 9 9h-9V3Z" },
   { href: "/goals", label: "Metas", icon: "M12 21s-7-4.3-7-10a7 7 0 1 1 14 0c0 5.7-7 10-7 10Zm0-8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" },
   { href: "/reports", label: "Relatórios", icon: "M4 20V10m6 10V4m6 16v-7m4 7H2" },
@@ -89,6 +91,16 @@ export function AppShell({
           <span className="block truncate text-xs text-slate-500">{user.email}</span>
         </span>
       </div>
+      <a
+        href={CONTACT_MAILTO}
+        title={`Fale conosco: ${CONTACT_EMAIL}`}
+        className="btn-ghost mb-1 w-full justify-start text-sm"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm0 1 8 6 8-6" />
+        </svg>
+        <span className="truncate">Suporte · {CONTACT_EMAIL}</span>
+      </a>
       <form action={logoutAction}>
         <button type="submit" className="btn-ghost w-full justify-start text-sm">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

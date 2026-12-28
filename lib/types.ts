@@ -16,6 +16,10 @@ export type Account = {
   color: string;
   archived: boolean;
   balance_cents: number;
+  credit_limit_cents: number | null;
+  credit_brand: string | null;
+  credit_closing_day: number | null;
+  credit_due_day: number | null;
 };
 
 export type Category = {

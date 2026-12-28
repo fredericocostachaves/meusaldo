@@ -26,9 +26,11 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
         <div>
           <label className="label" htmlFor="acc-type">Tipo</label>
           <select id="acc-type" name="type" defaultValue={account?.type ?? "checking"} className="input">
-            {(Object.keys(ACCOUNT_TYPES) as AccountType[]).map((t) => (
-              <option key={t} value={t}>{ACCOUNT_TYPES[t]}</option>
-            ))}
+            {(Object.keys(ACCOUNT_TYPES) as AccountType[])
+              .filter((t) => t !== "credit")
+              .map((t) => (
+                <option key={t} value={t}>{ACCOUNT_TYPES[t]}</option>
+              ))}
           </select>
         </div>
         <div>
@@ -57,7 +59,7 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
       </div>
       <p className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-500">
         O saldo atual é calculado automaticamente: saldo inicial + receitas − despesas + transferências recebidas − transferências enviadas.
-        Contas do tipo cartão de crédito não entram no saldo total.
+        Para cartões de crédito, use a seção <strong className="font-semibold text-slate-600">Cartões</strong>.
       </p>
       <div className="flex justify-end gap-2 pt-1">
         <button type="button" onClick={onDone} className="btn-secondary">Cancelar</button>

@@ -28,8 +28,17 @@ CREATE TABLE IF NOT EXISTS accounts (
   initial_balance_cents bigint NOT NULL DEFAULT 0,
   color text NOT NULL DEFAULT '#10b981',
   archived boolean NOT NULL DEFAULT false,
+  credit_limit_cents bigint,
+  credit_brand text,
+  credit_closing_day smallint,
+  credit_due_day smallint,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS credit_limit_cents bigint;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS credit_brand text;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS credit_closing_day smallint;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS credit_due_day smallint;
 
 CREATE TABLE IF NOT EXISTS categories (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

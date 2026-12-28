@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CONTACT_EMAIL, CONTACT_MAILTO } from "@/lib/contact";
 
 const FEATURES = [
   {
@@ -219,7 +220,17 @@ export default function LandingPage() {
       <footer className="border-t border-slate-200 py-8">
         <div className="mx-auto flex w-full max-w-6xl flex-col items-center justify-between gap-3 px-4 text-sm text-slate-500 sm:flex-row sm:px-6">
           <span>© MeuSaldo. Controle financeiro pessoal.</span>
-          <span className="flex gap-4">
+          <span className="flex flex-wrap items-center justify-center gap-4">
+            <a
+              href={CONTACT_MAILTO}
+              className="inline-flex items-center gap-1.5 hover:text-slate-800"
+              title={`Entre em contato: ${CONTACT_EMAIL}`}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm0 1 8 6 8-6" />
+              </svg>
+              {CONTACT_EMAIL}
+            </a>
             <Link href="/login" className="hover:text-slate-800">Entrar</Link>
             <Link href="/register" className="hover:text-slate-800">Criar conta</Link>
           </span>

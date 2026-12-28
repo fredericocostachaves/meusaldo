@@ -9,7 +9,8 @@ Aplicação completa de controle financeiro pessoal construída com **Next.js 16
 - **Autenticação** com cadastro, login, **login com Google (OAuth 2.0)**, sessão em cookie httpOnly e senhas com hash scrypt.
 - **Visão geral (dashboard)**: saldo total, receitas, despesas, taxa de poupança, gráfico de receitas x despesas (6 meses), despesas por categoria, lançamentos recentes, orçamentos e metas.
 - **Lançamentos**: receitas, despesas e transferências entre contas, com filtros por mês, tipo, conta, categoria e busca; criação, edição e exclusão.
-- **Contas**: conta corrente, poupança, dinheiro, cartão de crédito e investimentos, com saldo inicial, cor, arquivamento e saldo calculado automaticamente.
+- **Contas**: conta corrente, poupança, dinheiro e investimentos, com saldo inicial, cor, arquivamento e saldo calculado automaticamente.
+- **Cartões de crédito**: cadastro com bandeira, limite total, dia de fechamento e vencimento, cor e arquivamento, com acompanhamento da fatura atual e do limite disponível (despesas lançadas no cartão compõem a fatura e não entram no saldo total).
 - **Categorias**: categorias de receita e despesa personalizáveis (com categorias padrão criadas no cadastro).
 - **Orçamentos**: limites mensais por categoria com acompanhamento de gastos e alerta de estouro.
 - **Metas**: objetivos financeiros com valor alvo, prazo, progresso e aportes rápidos.
