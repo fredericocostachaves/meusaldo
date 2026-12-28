@@ -51,6 +51,7 @@ export default async function DashboardPage({
     label: c.category_name,
     value: c.total_cents,
     color: c.category_color,
+    href: `/transactions?month=${month}&type=expense&category=${encodeURIComponent(c.category_id ?? "__none__")}`,
   }));
 
   const stats = [

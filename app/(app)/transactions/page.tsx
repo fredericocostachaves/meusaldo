@@ -40,7 +40,12 @@ export default async function TransactionsPage({
   const q = (first("q") ?? "").trim();
 
   const validAccount = accounts.some((a) => a.id === accountId) ? accountId : "";
-  const validCategory = categories.some((c) => c.id === categoryId) ? categoryId : "";
+  const validCategory =
+    categoryId === "__none__"
+      ? "__none__"
+      : categories.some((c) => c.id === categoryId)
+        ? categoryId
+        : "";
 
   const transactions = await getTransactions(user.id, {
     month,

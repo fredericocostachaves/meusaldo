@@ -1,6 +1,7 @@
+import Link from "next/link";
 import { formatBRL } from "@/lib/format";
 
-export type Slice = { label: string; value: number; color: string };
+export type Slice = { label: string; value: number; color: string; href?: string };
 
 export function DonutChart({
   slices,
@@ -40,9 +41,8 @@ export function DonutChart({
               const fraction = Math.max(0, slice.value) / total;
               const length = fraction * circumference;
               const dash = `${length} ${circumference - length}`;
-              const el = (
+              const circle = (
                 <circle
-                  key={slice.label}
                   cx={size / 2}
                   cy={size / 2}
                   r={radius}
@@ -55,6 +55,14 @@ export function DonutChart({
                   transform={`rotate(-90 ${size / 2} ${size / 2})`}
                 />
               );
+              const el = slice.href ? (
+                <a key={slice.label} href={slice.href} className="cursor-pointer">
+                  <title>{slice.label}</title>
+                  {circle}
+                </a>
+              ) : (
+                <g key={slice.label}>{circle}</g>
+              );
               offset += length;
               return el;
             })}
@@ -65,17 +73,34 @@ export function DonutChart({
         </div>
       </div>
       <ul className="w-full min-w-0 space-y-2 sm:flex-1 sm:basis-36 sm:max-w-[230px]">
-        {slices.map((slice) => (
-          <li key={slice.label} className="flex items-center justify-between gap-3 text-sm">
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: slice.color }} />
-              <span className="truncate text-slate-600">{slice.label}</span>
-            </span>
-            <span className="shrink-0 font-semibold text-slate-800">
-              {total > 0 ? `${Math.round((slice.value / total) * 100)}%` : "0%"}
-            </span>
-          </li>
-        ))}
+        {slices.map((slice) => {
+          const content = (
+            <>
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: slice.color }} />
+                <span className="truncate text-slate-600">{slice.label}</span>
+              </span>
+              <span className="shrink-0 font-semibold text-slate-800">
+                {total > 0 ? `${Math.round((slice.value / total) * 100)}%` : "0%"}
+              </span>
+            </>
+          );
+          return (
+            <li key={slice.label} className="text-sm">
+              {slice.href ? (
+                <Link
+                  href={slice.href}
+                  title={`Ver lançamentos de ${slice.label}`}
+                  className="-mx-1.5 flex items-center justify-between gap-3 rounded-lg px-1.5 py-1 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                >
+                  {content}
+                </Link>
+              ) : (
+                <div className="flex items-center justify-between gap-3">{content}</div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

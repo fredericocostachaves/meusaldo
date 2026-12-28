@@ -185,7 +185,9 @@ export async function getTransactions(
     params.push(filters.accountId);
     where.push(`(t.account_id = $${params.length} OR t.transfer_account_id = $${params.length})`);
   }
-  if (filters.categoryId) {
+  if (filters.categoryId === "__none__") {
+    where.push("t.category_id IS NULL");
+  } else if (filters.categoryId) {
     params.push(filters.categoryId);
     where.push(`t.category_id = $${params.length}`);
   }

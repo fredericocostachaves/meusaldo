@@ -97,7 +97,12 @@ export default async function ReportsPage({
           <h2 className="mb-4 text-base font-bold text-slate-900">Despesas por categoria</h2>
           {expenseCats.length > 0 ? (
             <DonutChart
-              slices={expenseCats.map((c) => ({ label: c.category_name, value: c.total_cents, color: c.category_color }))}
+              slices={expenseCats.map((c) => ({
+                label: c.category_name,
+                value: c.total_cents,
+                color: c.category_color,
+                href: `/transactions?month=${month}&type=expense&category=${encodeURIComponent(c.category_id ?? "__none__")}`,
+              }))}
               centerTitle="Total"
               centerValue={formatBRL(summary.expense_cents)}
               size={190}
@@ -110,7 +115,12 @@ export default async function ReportsPage({
           <h2 className="mb-4 text-base font-bold text-slate-900">Receitas por categoria</h2>
           {incomeCats.length > 0 ? (
             <DonutChart
-              slices={incomeCats.map((c) => ({ label: c.category_name, value: c.total_cents, color: c.category_color }))}
+              slices={incomeCats.map((c) => ({
+                label: c.category_name,
+                value: c.total_cents,
+                color: c.category_color,
+                href: `/transactions?month=${month}&type=income&category=${encodeURIComponent(c.category_id ?? "__none__")}`,
+              }))}
               centerTitle="Total"
               centerValue={formatBRL(summary.income_cents)}
               size={190}

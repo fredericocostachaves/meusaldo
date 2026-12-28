@@ -109,6 +109,7 @@ export function TransactionsView({
             className="input"
           >
             <option value="">Todas as categorias</option>
+            <option value="__none__">Sem categoria</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>{c.name} ({c.kind === "income" ? "receita" : "despesa"})</option>
             ))}
