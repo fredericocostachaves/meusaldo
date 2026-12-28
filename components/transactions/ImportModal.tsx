@@ -9,7 +9,7 @@ import {
 } from "@/app/finance-actions";
 import { FormError, Modal, SubmitButton } from "@/components/ui";
 import { formatBRL, formatDateBR } from "@/lib/format";
-import { inferCategory } from "@/lib/import-categories";
+import { fallbackCategoryId, inferCategory } from "@/lib/import-categories";
 import {
   decodeImportFile,
   ImportParseError,
@@ -59,6 +59,7 @@ export function ImportModal({
   const [aiNotes, setAiNotes] = useState<Record<number, string>>({});
   const inputRef = useRef<HTMLInputElement>(null);
   const aiRequestRef = useRef(0);
+  const touchedRowsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     if (state.ok) router.refresh();
@@ -91,7 +92,10 @@ export function ImportModal({
         if (suggestion.explanation) notes[target.index] = suggestion.explanation;
       }
       if (byRow.size === 0) return;
-      setRowCategories((prev) => prev.map((c, i) => c || byRow.get(i) || ""));
+      const touched = touchedRowsRef.current;
+      setRowCategories((prev) =>
+        prev.map((c, i) => (touched.has(i) ? c : byRow.get(i) ?? c)),
+      );
       setAiNotes((prev) => ({ ...prev, ...notes }));
       setAiSuggested(byRow.size);
     } catch {
@@ -103,11 +107,16 @@ export function ImportModal({
 
   function applyParsed(result: ImportParseResult) {
     setParsed(result);
+    touchedRowsRef.current = new Set();
     const local = result.transactions.map((tx) => {
       const defaultCategory = tx.type === "expense" ? expenseCategoryId : incomeCategoryId;
       return defaultCategory || inferCategory(tx, categories) || "";
     });
-    setRowCategories(local);
+    setRowCategories(
+      result.transactions.map(
+        (tx, i) => local[i] || fallbackCategoryId(categories, tx.type) || "",
+      ),
+    );
     void requestAiSuggestions(result, local);
   }
 
@@ -153,6 +162,7 @@ export function ImportModal({
   async function handleFile(file: File | undefined) {
     if (!file) return;
     aiRequestRef.current++;
+    touchedRowsRef.current = new Set();
     setAiLoading(false);
     setAiSuggested(0);
     setAiNotes({});
@@ -205,12 +215,17 @@ export function ImportModal({
     if (kind === "expense") setExpenseCategoryId(categoryId);
     else setIncomeCategoryId(categoryId);
     if (!parsed) return;
+    const value = categoryId || fallbackCategoryId(categories, kind) || "";
+    parsed.transactions.forEach((tx, i) => {
+      if (tx.type === kind) touchedRowsRef.current.add(i);
+    });
     setRowCategories((prev) =>
-      parsed.transactions.map((tx, i) => (tx.type === kind ? categoryId : prev[i] ?? "")),
+      parsed.transactions.map((tx, i) => (tx.type === kind ? value : prev[i] ?? "")),
     );
   }
 
   function setRowCategory(index: number, categoryId: string) {
+    touchedRowsRef.current.add(index);
     setRowCategories((prev) => prev.map((c, i) => (i === index ? categoryId : c)));
   }
 
@@ -265,7 +280,7 @@ export function ImportModal({
                 onChange={(e) => applyDefaultCategory("expense", e.target.value)}
                 className="input"
               >
-                <option value="">Sem categoria</option>
+                <option value="">Nenhuma (sugerir por item)</option>
                 {expenseCategories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
@@ -279,7 +294,7 @@ export function ImportModal({
                 onChange={(e) => applyDefaultCategory("income", e.target.value)}
                 className="input"
               >
-                <option value="">Sem categoria</option>
+                <option value="">Nenhuma (sugerir por item)</option>
                 {incomeCategories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
@@ -377,7 +392,9 @@ export function ImportModal({
                             onChange={(e) => setRowCategory(i, e.target.value)}
                             className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-emerald-500"
                           >
-                            <option value="">Sem categoria</option>
+                            {!fallbackCategoryId(categories, tx.type) && (
+                              <option value="">Sem categoria</option>
+                            )}
                             {(tx.type === "expense" ? expenseCategories : incomeCategories).map((c) => (
                               <option key={c.id} value={c.id}>{c.name}</option>
                             ))}

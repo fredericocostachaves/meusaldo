@@ -97,6 +97,23 @@ function hasKeyword(desc: string, keyword: string): boolean {
   return desc.includes(keyword);
 }
 
+export const FALLBACK_CATEGORY_NAMES: Record<"income" | "expense", string> = {
+  income: "Outras receitas",
+  expense: "Outras despesas",
+};
+
+/** Categoria usada quando o lançamento fica sem categoria (Outras receitas/despesas). */
+export function fallbackCategoryId(
+  categories: Category[],
+  kind: "income" | "expense",
+): string | null {
+  const target = normalizeImportText(FALLBACK_CATEGORY_NAMES[kind]);
+  const found = categories.find(
+    (c) => c.kind === kind && normalizeImportText(c.name) === target,
+  );
+  return found?.id ?? null;
+}
+
 /**
  * Infere a categoria de um lançamento comparando a descrição com os nomes das
  * categorias do usuário (ignorando acentos/caixa) e com palavras-chave comuns

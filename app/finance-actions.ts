@@ -6,7 +6,7 @@ import { sql } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { isValidISODate, isValidMonth, parseAmountToCents } from "@/lib/format";
 import { getCategories } from "@/lib/data";
-import { normalizeImportText } from "@/lib/import-categories";
+import { FALLBACK_CATEGORY_NAMES, normalizeImportText } from "@/lib/import-categories";
 import { suggestCategoriesWithGemini } from "@/lib/gemini-categories";
 import { ImportParseError, type PdfImportResultState } from "@/lib/import-parse";
 import { extractPdfInvoice, PdfImportError } from "@/lib/pdf-import";
@@ -29,6 +29,35 @@ async function ownedAccount(userId: string, accountId: string): Promise<boolean>
   if (!accountId) return false;
   const rows = await sql`SELECT id FROM accounts WHERE id = ${accountId} AND user_id = ${userId} LIMIT 1`;
   return rows.length > 0;
+}
+
+const FALLBACK_COLORS: Record<"income" | "expense", string> = {
+  income: "#84cc16",
+  expense: "#94a3b8",
+};
+
+async function ensureFallbackCategory(
+  userId: string,
+  kind: "income" | "expense",
+): Promise<string> {
+  const name = FALLBACK_CATEGORY_NAMES[kind];
+  const existing = await sql`
+    SELECT id FROM categories
+    WHERE user_id = ${userId} AND kind = ${kind} AND lower(name) = lower(${name})
+    LIMIT 1`;
+  if (existing.length > 0) return String(existing[0].id);
+  const inserted = await sql`
+    INSERT INTO categories (user_id, name, kind, color)
+    VALUES (${userId}, ${name}, ${kind}, ${FALLBACK_COLORS[kind]})
+    ON CONFLICT DO NOTHING
+    RETURNING id`;
+  if (inserted.length > 0) return String(inserted[0].id);
+  const again = await sql`
+    SELECT id FROM categories
+    WHERE user_id = ${userId} AND kind = ${kind} AND lower(name) = lower(${name})
+    LIMIT 1`;
+  if (again.length > 0) return String(again[0].id);
+  throw new Error("Não foi possível obter a categoria padrão.");
 }
 
 export async function saveTransactionAction(
@@ -64,6 +93,8 @@ export async function saveTransactionAction(
         SELECT id FROM categories
         WHERE id = ${categoryId} AND user_id = ${user.id} AND kind = ${type} LIMIT 1`;
       if (rows.length === 0) return fail("Selecione uma categoria compatível com o tipo.");
+    } else {
+      categoryId = await ensureFallbackCategory(user.id, type as "income" | "expense");
     }
   }
 
@@ -158,6 +189,24 @@ export async function importTransactionsAction(
     });
   }
   if (rows.length === 0) return fail("Nenhum lançamento válido encontrado no arquivo.");
+
+  const missingKinds = new Set<"income" | "expense">();
+  for (const row of rows) {
+    if (!row.category_id && (row.type === "income" || row.type === "expense")) {
+      missingKinds.add(row.type);
+    }
+  }
+  if (missingKinds.size > 0) {
+    const fallbackByKind = new Map<"income" | "expense", string>();
+    for (const kind of missingKinds) {
+      fallbackByKind.set(kind, await ensureFallbackCategory(user.id, kind));
+    }
+    for (const row of rows) {
+      if (!row.category_id && (row.type === "income" || row.type === "expense")) {
+        row.category_id = fallbackByKind.get(row.type) ?? null;
+      }
+    }
+  }
 
   const inserted = await sql.query(
     `INSERT INTO transactions

@@ -4,6 +4,7 @@ import { useActionState, useEffect, useState } from "react";
 import { saveTransactionAction } from "@/app/finance-actions";
 import { FormError, SubmitButton } from "@/components/ui";
 import { formatCentsPlain, todayISO } from "@/lib/format";
+import { fallbackCategoryId } from "@/lib/import-categories";
 import type { Account, ActionState, Category, Transaction, TxType } from "@/lib/types";
 
 const initial: ActionState = {};
@@ -34,6 +35,7 @@ export function TransactionForm({
   }, [state.ok, onDone]);
 
   const filteredCategories = categories.filter((c) => c.kind === type);
+  const fallbackCategory = type === "transfer" ? null : fallbackCategoryId(categories, type);
   const activeAccounts = accounts.filter(
     (a) => !a.archived || a.id === tx?.account_id || a.id === tx?.transfer_account_id,
   );
@@ -133,10 +135,12 @@ export function TransactionForm({
               key={type}
               id="tx-category"
               name="category_id"
-              defaultValue={tx && tx.type === type ? tx.category_id ?? "" : ""}
+              defaultValue={
+                tx && tx.type === type ? tx.category_id ?? fallbackCategory ?? "" : fallbackCategory ?? ""
+              }
               className="input"
             >
-              <option value="">Sem categoria</option>
+              {!fallbackCategory && <option value="">Sem categoria</option>}
               {filteredCategories.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}

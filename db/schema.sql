@@ -94,3 +94,22 @@ CREATE TABLE IF NOT EXISTS goals (
   color text NOT NULL DEFAULT '#8b5cf6',
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Lançamentos sem categoria passam a usar "Outras receitas"/"Outras despesas".
+INSERT INTO categories (user_id, name, kind, color)
+SELECT DISTINCT t.user_id,
+  CASE WHEN t.type = 'income' THEN 'Outras receitas' ELSE 'Outras despesas' END,
+  t.type,
+  CASE WHEN t.type = 'income' THEN '#84cc16' ELSE '#94a3b8' END
+FROM transactions t
+WHERE t.type IN ('income', 'expense') AND t.category_id IS NULL
+ON CONFLICT DO NOTHING;
+
+UPDATE transactions t
+SET category_id = c.id
+FROM categories c
+WHERE t.category_id IS NULL
+  AND t.type IN ('income', 'expense')
+  AND c.user_id = t.user_id
+  AND c.kind = t.type
+  AND lower(c.name) = CASE WHEN t.type = 'income' THEN 'outras receitas' ELSE 'outras despesas' END;
