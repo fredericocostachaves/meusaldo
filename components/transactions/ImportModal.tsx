@@ -55,6 +55,7 @@ export function ImportModal({
   const [needsPassword, setNeedsPassword] = useState(false);
   const [state, formAction] = useActionState(importTransactionsAction, initial);
   const [aiLoading, setAiLoading] = useState(false);
+  const [aiPendingRows, setAiPendingRows] = useState<number[]>([]);
   const [aiSuggested, setAiSuggested] = useState(0);
   const [aiNotes, setAiNotes] = useState<Record<number, string>>({});
   const inputRef = useRef<HTMLInputElement>(null);
@@ -75,8 +76,10 @@ export function ImportModal({
       .map(({ tx, index }) => ({ index, type: tx.type, description: tx.description }));
     if (missing.length === 0) {
       setAiLoading(false);
+      setAiPendingRows([]);
       return;
     }
+    setAiPendingRows(missing.map((item) => item.index));
     setAiLoading(true);
     try {
       const response = await suggestCategoriesAction(
@@ -101,7 +104,10 @@ export function ImportModal({
     } catch {
       // Sugestão por IA é opcional; em caso de falha o usuário segue com as regras locais.
     } finally {
-      if (requestId === aiRequestRef.current) setAiLoading(false);
+      if (requestId === aiRequestRef.current) {
+        setAiLoading(false);
+        setAiPendingRows([]);
+      }
     }
   }
 
@@ -164,6 +170,7 @@ export function ImportModal({
     aiRequestRef.current++;
     touchedRowsRef.current = new Set();
     setAiLoading(false);
+    setAiPendingRows([]);
     setAiSuggested(0);
     setAiNotes({});
     setFileName(file.name);
@@ -367,6 +374,19 @@ export function ImportModal({
                 {parsed.invoiceTotalCents != null && (
                   <span className="text-slate-600">Total da fatura: {formatBRL(parsed.invoiceTotalCents)}</span>
                 )}
+                {aiLoading && (
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="flex items-center gap-1.5 font-medium text-emerald-700"
+                  >
+                    <span
+                      aria-hidden
+                      className="inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent"
+                    />
+                    Buscando categorias...
+                  </span>
+                )}
               </div>
 
               <div className="max-h-72 overflow-auto rounded-xl border border-slate-200">
@@ -385,20 +405,29 @@ export function ImportModal({
                         <td className="whitespace-nowrap px-3 py-2 text-slate-500">{formatDateBR(tx.date)}</td>
                         <td className="min-w-48 whitespace-normal break-words px-3 py-2 font-medium text-slate-800">{tx.description}</td>
                         <td className="px-3 py-1.5">
-                          <select
-                            aria-label={`Categoria de ${tx.description}`}
-                            title={aiNotes[i]}
-                            value={rowCategories[i] ?? ""}
-                            onChange={(e) => setRowCategory(i, e.target.value)}
-                            className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-emerald-500"
-                          >
-                            {!fallbackCategoryId(categories, tx.type) && (
-                              <option value="">Sem categoria</option>
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              aria-label={`Categoria de ${tx.description}`}
+                              title={aiNotes[i]}
+                              value={rowCategories[i] ?? ""}
+                              onChange={(e) => setRowCategory(i, e.target.value)}
+                              className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-emerald-500"
+                            >
+                              {!fallbackCategoryId(categories, tx.type) && (
+                                <option value="">Sem categoria</option>
+                              )}
+                              {(tx.type === "expense" ? expenseCategories : incomeCategories).map((c) => (
+                                <option key={c.id} value={c.id}>{c.name}</option>
+                              ))}
+                            </select>
+                            {aiPendingRows.includes(i) && (
+                              <span
+                                aria-label="Buscando categoria"
+                                title="Buscando categoria com a IA..."
+                                className="inline-block h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent"
+                              />
                             )}
-                            {(tx.type === "expense" ? expenseCategories : incomeCategories).map((c) => (
-                              <option key={c.id} value={c.id}>{c.name}</option>
-                            ))}
-                          </select>
+                          </div>
                         </td>
                         <td
                           className={`whitespace-nowrap px-3 py-2 text-right font-bold ${
