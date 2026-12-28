@@ -1,3 +1,5 @@
+import type { RecurrenceFrequency } from "./types";
+
 const BRL = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -70,6 +72,47 @@ export function addMonths(month: string, delta: number): string {
   const [y, m] = month.split("-").map(Number);
   const d = new Date(Date.UTC(y, m - 1 + delta, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+export function addMonthsToDate(date: string, delta: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const target = new Date(Date.UTC(y, m - 1 + delta, 1));
+  const yy = target.getUTCFullYear();
+  const mm = target.getUTCMonth();
+  const lastDay = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
+  const dd = Math.min(d, lastDay);
+  return `${yy}-${String(mm + 1).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+}
+
+export function addDaysToDate(date: string, days: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const target = new Date(Date.UTC(y, m - 1, d + days));
+  return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, "0")}-${String(target.getUTCDate()).padStart(2, "0")}`;
+}
+
+export function recurrenceStepDate(
+  date: string,
+  frequency: RecurrenceFrequency,
+  steps: number,
+): string {
+  switch (frequency) {
+    case "daily":
+      return addDaysToDate(date, steps);
+    case "weekly":
+      return addDaysToDate(date, steps * 7);
+    case "biweekly":
+      return addDaysToDate(date, steps * 14);
+    case "monthly":
+      return addMonthsToDate(date, steps);
+    case "bimonthly":
+      return addMonthsToDate(date, steps * 2);
+    case "quarterly":
+      return addMonthsToDate(date, steps * 3);
+    case "semiannual":
+      return addMonthsToDate(date, steps * 6);
+    case "yearly":
+      return addMonthsToDate(date, steps * 12);
+  }
 }
 
 /** Lista os últimos N meses (inclusive o mês atual), em ordem cronológica. */

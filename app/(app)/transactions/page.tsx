@@ -1,6 +1,12 @@
 import { TransactionsView } from "@/components/transactions/TransactionsView";
 import { requireUser } from "@/lib/auth";
-import { getAccounts, getCategories, getCategoryHistory, getTransactions } from "@/lib/data";
+import {
+  ensureRecurringOccurrences,
+  getAccounts,
+  getCategories,
+  getCategoryHistory,
+  getTransactions,
+} from "@/lib/data";
 import { currentMonth, isValidMonth } from "@/lib/format";
 import type { TxType } from "@/lib/types";
 
@@ -12,6 +18,7 @@ export default async function TransactionsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const user = await requireUser();
+  await ensureRecurringOccurrences(user.id);
   const sp = await searchParams;
   const first = (key: string) => {
     const value = sp[key];

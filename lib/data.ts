@@ -1,5 +1,6 @@
 import { sql } from "./db";
-import { addMonths } from "./format";
+import { addMonths, addMonthsToDate, recurrenceStepDate, todayISO } from "./format";
+import { RECURRENCE_FREQUENCIES } from "./types";
 import type {
   Account,
   Budget,
@@ -8,6 +9,7 @@ import type {
   CategoryTotal,
   Goal,
   MonthPoint,
+  RecurrenceFrequency,
   Transaction,
   TxType,
 } from "./types";
@@ -147,6 +149,152 @@ export async function getTransactions(
     transfer_account_name: (r.transfer_account_name as string | null) ?? null,
     recurrence: (r.recurrence as Transaction["recurrence"]) ?? null,
   }));
+}
+
+const RECURRENCE_FUTURE_COUNT = 12;
+const RECURRENCE_HORIZON_MONTHS = 12;
+const MAX_RECURRENCE_STEPS_PER_LOAD = 20000;
+
+type RecurringOccurrenceInput = {
+  type: string;
+  amount_cents: number;
+  description: string;
+  date: string;
+  category_id: string | null;
+  notes: string | null;
+  recurrence: RecurrenceFrequency;
+  external_id: string;
+};
+
+async function insertRecurringOccurrences(
+  userId: string,
+  accountId: string,
+  parentId: string,
+  occurrences: RecurringOccurrenceInput[],
+): Promise<void> {
+  if (occurrences.length === 0) return;
+  await sql.query(
+    `INSERT INTO transactions
+       (user_id, type, amount_cents, description, date, account_id, category_id,
+        transfer_account_id, notes, recurrence, external_id, recurrence_parent_id, ignore_for_history)
+     SELECT $1, x.type, x.amount_cents, x.description, x.date::date, $2, NULLIF(x.category_id, '')::uuid,
+            NULL, x.notes, x.recurrence, x.external_id, $3::uuid, true
+     FROM jsonb_to_recordset($4::jsonb) AS x(
+       type text, amount_cents bigint, description text, date text,
+       category_id text, notes text, recurrence text, external_id text
+     )
+     ON CONFLICT (user_id, account_id, external_id) WHERE external_id IS NOT NULL DO NOTHING`,
+    [
+      userId,
+      accountId,
+      parentId,
+      JSON.stringify(
+        occurrences.map((o) => ({ ...o, category_id: o.category_id ?? "" })),
+      ),
+    ],
+  );
+}
+
+export async function createRecurringOccurrences(
+  userId: string,
+  parentId: string,
+  base: {
+    type: string;
+    amountCents: number;
+    description: string;
+    date: string;
+    accountId: string;
+    categoryId: string | null;
+    notes: string | null;
+    recurrence: RecurrenceFrequency;
+  },
+): Promise<void> {
+  const occurrences: RecurringOccurrenceInput[] = Array.from(
+    { length: RECURRENCE_FUTURE_COUNT },
+    (_, index) => {
+      const step = index + 1;
+      return {
+        type: base.type,
+        amount_cents: base.amountCents,
+        description: base.description,
+        date: recurrenceStepDate(base.date, base.recurrence, step),
+        category_id: base.categoryId,
+        notes: base.notes,
+        recurrence: base.recurrence,
+        external_id: `rec:${parentId}:${step}`,
+      };
+    },
+  );
+  await insertRecurringOccurrences(userId, base.accountId, parentId, occurrences);
+}
+
+/**
+ * Estende as séries recorrentes existentes: garante que cada lançamento
+ * principal recorrente tenha ocorrências futuras até os próximos 12 meses
+ * a partir de hoje, sem recriar as já existentes.
+ */
+export async function ensureRecurringOccurrences(userId: string): Promise<void> {
+  const anchors = await sql`
+    SELECT id, type, amount_cents, description, to_char(date, 'YYYY-MM-DD') AS date,
+      account_id, category_id, notes, recurrence
+    FROM transactions
+    WHERE user_id = ${userId}
+      AND recurrence IS NOT NULL
+      AND recurrence_parent_id IS NULL
+      AND type IN ('income', 'expense')`;
+  if (anchors.length === 0) return;
+
+  const children = await sql`
+    SELECT recurrence_parent_id, external_id
+    FROM transactions
+    WHERE user_id = ${userId} AND recurrence_parent_id IS NOT NULL`;
+  const maxStepByParent = new Map<string, number>();
+  for (const child of children) {
+    const parentId = String(child.recurrence_parent_id);
+    const match = String(child.external_id ?? "").match(/:(\d+)$/);
+    const step = match ? Number(match[1]) : 0;
+    if (step > (maxStepByParent.get(parentId) ?? 0)) {
+      maxStepByParent.set(parentId, step);
+    }
+  }
+
+  const today = todayISO();
+  const horizon = addMonthsToDate(today, RECURRENCE_HORIZON_MONTHS);
+
+  for (const anchor of anchors) {
+    const recurrence = String(anchor.recurrence) as RecurrenceFrequency;
+    if (!RECURRENCE_FREQUENCIES.includes(recurrence)) continue;
+    const anchorId = String(anchor.id);
+    const baseDate = String(anchor.date);
+    let step = maxStepByParent.get(anchorId) ?? 0;
+    const missing: RecurringOccurrenceInput[] = [];
+    let scanned = 0;
+
+    while (scanned < MAX_RECURRENCE_STEPS_PER_LOAD) {
+      step += 1;
+      scanned += 1;
+      const date = recurrenceStepDate(baseDate, recurrence, step);
+      if (date > horizon) break;
+      if (date < today) continue;
+      missing.push({
+        type: String(anchor.type),
+        amount_cents: Number(anchor.amount_cents),
+        description: String(anchor.description),
+        date,
+        category_id: anchor.category_id ? String(anchor.category_id) : null,
+        notes: (anchor.notes as string | null) ?? null,
+        recurrence,
+        external_id: `rec:${anchorId}:${step}`,
+      });
+    }
+
+    await insertRecurringOccurrences(
+      userId,
+      String(anchor.account_id),
+      anchorId,
+      missing,
+    );
+  }
 }
 
 export async function getBudgets(userId: string, month: string): Promise<Budget[]> {

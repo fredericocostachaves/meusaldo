@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { isValidISODate, isValidMonth, parseAmountToCents } from "@/lib/format";
-import { getCategories } from "@/lib/data";
+import { addMonthsToDate, isValidISODate, isValidMonth, parseAmountToCents } from "@/lib/format";
+import { createRecurringOccurrences, getCategories } from "@/lib/data";
 import { FALLBACK_CATEGORY_NAMES, normalizeImportText } from "@/lib/import-categories";
 import { suggestCategoriesWithGemini } from "@/lib/gemini-categories";
 import {
@@ -64,87 +64,6 @@ async function ensureFallbackCategory(
     LIMIT 1`;
   if (again.length > 0) return String(again[0].id);
   throw new Error("Não foi possível obter a categoria padrão.");
-}
-
-function addMonthsToDate(date: string, delta: number): string {
-  const [y, m, d] = date.split("-").map(Number);
-  const target = new Date(Date.UTC(y, m - 1 + delta, 1));
-  const yy = target.getUTCFullYear();
-  const mm = target.getUTCMonth();
-  const lastDay = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
-  const dd = Math.min(d, lastDay);
-  return `${yy}-${String(mm + 1).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
-}
-
-const RECURRENCE_FUTURE_COUNT = 12;
-
-function addDaysToDate(date: string, days: number): string {
-  const [y, m, d] = date.split("-").map(Number);
-  const target = new Date(Date.UTC(y, m - 1, d + days));
-  return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, "0")}-${String(target.getUTCDate()).padStart(2, "0")}`;
-}
-
-function recurrenceStepDate(date: string, frequency: RecurrenceFrequency, steps: number): string {
-  switch (frequency) {
-    case "daily":
-      return addDaysToDate(date, steps);
-    case "weekly":
-      return addDaysToDate(date, steps * 7);
-    case "biweekly":
-      return addDaysToDate(date, steps * 14);
-    case "monthly":
-      return addMonthsToDate(date, steps);
-    case "bimonthly":
-      return addMonthsToDate(date, steps * 2);
-    case "quarterly":
-      return addMonthsToDate(date, steps * 3);
-    case "semiannual":
-      return addMonthsToDate(date, steps * 6);
-    case "yearly":
-      return addMonthsToDate(date, steps * 12);
-  }
-}
-
-async function createRecurringOccurrences(
-  userId: string,
-  parentId: string,
-  base: {
-    type: string;
-    amountCents: number;
-    description: string;
-    date: string;
-    accountId: string;
-    categoryId: string | null;
-    notes: string | null;
-    recurrence: RecurrenceFrequency;
-  },
-): Promise<void> {
-  const occurrences = Array.from({ length: RECURRENCE_FUTURE_COUNT }, (_, index) => {
-    const step = index + 1;
-    return {
-      type: base.type,
-      amount_cents: base.amountCents,
-      description: base.description,
-      date: recurrenceStepDate(base.date, base.recurrence, step),
-      category_id: base.categoryId ?? "",
-      notes: base.notes,
-      recurrence: base.recurrence,
-      external_id: `rec:${parentId}:${step}`,
-    };
-  });
-  await sql.query(
-    `INSERT INTO transactions
-       (user_id, type, amount_cents, description, date, account_id, category_id,
-        transfer_account_id, notes, recurrence, external_id, recurrence_parent_id, ignore_for_history)
-     SELECT $1, x.type, x.amount_cents, x.description, x.date::date, $2, NULLIF(x.category_id, '')::uuid,
-            NULL, x.notes, x.recurrence, x.external_id, $3::uuid, true
-     FROM jsonb_to_recordset($4::jsonb) AS x(
-       type text, amount_cents bigint, description text, date text,
-       category_id text, notes text, recurrence text, external_id text
-     )
-     ON CONFLICT (user_id, account_id, external_id) WHERE external_id IS NOT NULL DO NOTHING`,
-    [userId, base.accountId, parentId, JSON.stringify(occurrences)],
-  );
 }
 
 function nextInstallmentDescription(description: string, number: number): string {
