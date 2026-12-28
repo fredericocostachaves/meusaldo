@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { deleteCreditCardAction } from "@/app/actions";
+import { useCallback, useRef, useState } from "react";
+import { deleteCreditCardAction, getCardTransactionsAction } from "@/app/actions";
 import { CardForm } from "@/components/cards/CardForm";
 import { ImportModal } from "@/components/transactions/ImportModal";
 import { DeleteButton, Modal } from "@/components/ui";
-import { formatBRL } from "@/lib/format";
-import type { Account, Category } from "@/lib/types";
+import { formatBRL, formatDateBR } from "@/lib/format";
+import { normalizeImportText } from "@/lib/import-categories";
+import type { Account, Category, Transaction } from "@/lib/types";
 
 function cardUsage(card: Account) {
   const used = Math.max(0, -card.balance_cents);
@@ -18,9 +19,46 @@ export function CardsView({ cards, categories }: { cards: Account[]; categories:
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Account | null>(null);
+  const [viewingCard, setViewingCard] = useState<Account | null>(null);
+  const [cardTransactions, setCardTransactions] = useState<Transaction[]>([]);
+  const [loadingCardTransactions, setLoadingCardTransactions] = useState(false);
+  const [txFilter, setTxFilter] = useState("");
+  const viewRequestRef = useRef(0);
   const closeCreate = useCallback(() => setCreateOpen(false), []);
   const closeImport = useCallback(() => setImportOpen(false), []);
   const closeEdit = useCallback(() => setEditing(null), []);
+  const closeView = useCallback(() => setViewingCard(null), []);
+
+  async function openCardTransactions(card: Account) {
+    const requestId = ++viewRequestRef.current;
+    setViewingCard(card);
+    setCardTransactions([]);
+    setTxFilter("");
+    setLoadingCardTransactions(true);
+    try {
+      const rows = await getCardTransactionsAction(card.id);
+      if (requestId === viewRequestRef.current) setCardTransactions(rows);
+    } catch {
+      if (requestId === viewRequestRef.current) setCardTransactions([]);
+    } finally {
+      if (requestId === viewRequestRef.current) setLoadingCardTransactions(false);
+    }
+  }
+
+  const txTokens = normalizeImportText(txFilter).split(" ").filter(Boolean);
+  const filteredCardTransactions =
+    txTokens.length === 0
+      ? cardTransactions
+      : cardTransactions.filter((tx) => {
+          const description = normalizeImportText(tx.description);
+          return txTokens.every((token) => description.includes(token));
+        });
+  const cardExpense = cardTransactions
+    .filter((tx) => tx.type === "expense")
+    .reduce((sum, tx) => sum + tx.amount_cents, 0);
+  const cardIncome = cardTransactions
+    .filter((tx) => tx.type === "income")
+    .reduce((sum, tx) => sum + tx.amount_cents, 0);
 
   const active = cards.filter((c) => !c.archived);
   const activeUsage = active.map(cardUsage);
@@ -130,7 +168,10 @@ export function CardsView({ cards, categories }: { cards: Account[]; categories:
                     </p>
                   )}
 
-                  <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-4">
+                  <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+                    <button type="button" onClick={() => void openCardTransactions(card)} className="btn-primary btn-sm">
+                      Ver lançamentos
+                    </button>
                     <button type="button" onClick={() => setEditing(card)} className="btn-secondary btn-sm">Editar</button>
                     <DeleteButton
                       action={deleteCreditCardAction}
@@ -150,6 +191,85 @@ export function CardsView({ cards, categories }: { cards: Account[]; categories:
       </Modal>
       <Modal open={editing !== null} onClose={closeEdit} title="Editar cartão de crédito">
         {editing && <CardForm card={editing} onDone={closeEdit} />}
+      </Modal>
+      <Modal
+        open={viewingCard !== null}
+        onClose={closeView}
+        title={viewingCard ? `Lançamentos · ${viewingCard.name}` : "Lançamentos do cartão"}
+        xl
+      >
+        {viewingCard && (
+          <div className="space-y-3">
+            {loadingCardTransactions ? (
+              <p className="flex items-center gap-2 text-sm text-slate-500">
+                <span
+                  aria-hidden
+                  className="inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent"
+                />
+                Carregando lançamentos...
+              </p>
+            ) : cardTransactions.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+                Nenhum lançamento vinculado a este cartão.
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-slate-50 px-3.5 py-2.5 text-sm">
+                  <span className="font-semibold text-slate-800">
+                    {cardTransactions.length} lançamento(s)
+                  </span>
+                  <span className="text-rose-600">Despesas: {formatBRL(cardExpense)}</span>
+                  {cardIncome > 0 && (
+                    <span className="text-emerald-600">Receitas/estornos: {formatBRL(cardIncome)}</span>
+                  )}
+                </div>
+                <input
+                  type="search"
+                  value={txFilter}
+                  onChange={(e) => setTxFilter(e.target.value)}
+                  placeholder="Filtrar por descrição..."
+                  aria-label="Filtrar lançamentos do cartão por descrição"
+                  className="input"
+                />
+                {txTokens.length > 0 && (
+                  <p className="text-xs text-slate-500">
+                    Mostrando {filteredCardTransactions.length} de {cardTransactions.length} lançamentos.
+                  </p>
+                )}
+                {filteredCardTransactions.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">
+                    Nenhum lançamento corresponde ao filtro.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {filteredCardTransactions.map((tx) => (
+                      <li key={tx.id} className="rounded-xl border border-slate-200 bg-white p-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="break-words text-sm font-medium text-slate-800">{tx.description}</p>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              {formatDateBR(tx.date)}
+                              {tx.category_name ? ` · ${tx.category_name}` : ""}
+                              {tx.notes ? ` · ${tx.notes}` : ""}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 whitespace-nowrap text-sm font-bold ${
+                              tx.type === "income" ? "text-emerald-600" : "text-slate-800"
+                            }`}
+                          >
+                            {tx.type === "income" ? "+" : "−"}
+                            {formatBRL(tx.amount_cents)}
+                          </span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </Modal>
       {importOpen && (
         <ImportModal
