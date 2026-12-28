@@ -76,6 +76,77 @@ function addMonthsToDate(date: string, delta: number): string {
   return `${yy}-${String(mm + 1).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
 }
 
+const RECURRENCE_FUTURE_COUNT = 12;
+
+function addDaysToDate(date: string, days: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const target = new Date(Date.UTC(y, m - 1, d + days));
+  return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, "0")}-${String(target.getUTCDate()).padStart(2, "0")}`;
+}
+
+function recurrenceStepDate(date: string, frequency: RecurrenceFrequency, steps: number): string {
+  switch (frequency) {
+    case "daily":
+      return addDaysToDate(date, steps);
+    case "weekly":
+      return addDaysToDate(date, steps * 7);
+    case "biweekly":
+      return addDaysToDate(date, steps * 14);
+    case "monthly":
+      return addMonthsToDate(date, steps);
+    case "bimonthly":
+      return addMonthsToDate(date, steps * 2);
+    case "quarterly":
+      return addMonthsToDate(date, steps * 3);
+    case "semiannual":
+      return addMonthsToDate(date, steps * 6);
+    case "yearly":
+      return addMonthsToDate(date, steps * 12);
+  }
+}
+
+async function createRecurringOccurrences(
+  userId: string,
+  parentId: string,
+  base: {
+    type: string;
+    amountCents: number;
+    description: string;
+    date: string;
+    accountId: string;
+    categoryId: string | null;
+    notes: string | null;
+    recurrence: RecurrenceFrequency;
+  },
+): Promise<void> {
+  const occurrences = Array.from({ length: RECURRENCE_FUTURE_COUNT }, (_, index) => {
+    const step = index + 1;
+    return {
+      type: base.type,
+      amount_cents: base.amountCents,
+      description: base.description,
+      date: recurrenceStepDate(base.date, base.recurrence, step),
+      category_id: base.categoryId ?? "",
+      notes: base.notes,
+      recurrence: base.recurrence,
+      external_id: `rec:${parentId}:${step}`,
+    };
+  });
+  await sql.query(
+    `INSERT INTO transactions
+       (user_id, type, amount_cents, description, date, account_id, category_id,
+        transfer_account_id, notes, recurrence, external_id, recurrence_parent_id, ignore_for_history)
+     SELECT $1, x.type, x.amount_cents, x.description, x.date::date, $2, NULLIF(x.category_id, '')::uuid,
+            NULL, x.notes, x.recurrence, x.external_id, $3::uuid, true
+     FROM jsonb_to_recordset($4::jsonb) AS x(
+       type text, amount_cents bigint, description text, date text,
+       category_id text, notes text, recurrence text, external_id text
+     )
+     ON CONFLICT (user_id, account_id, external_id) WHERE external_id IS NOT NULL DO NOTHING`,
+    [userId, base.accountId, parentId, JSON.stringify(occurrences)],
+  );
+}
+
 function nextInstallmentDescription(description: string, number: number): string {
   const matches = [...description.matchAll(/(\d{1,2})\s+DE\s+(\d{1,2})/gi)];
   for (let i = matches.length - 1; i >= 0; i--) {
@@ -143,21 +214,68 @@ export async function saveTransactionAction(
   const categoryValue = categoryId || null;
   const transferValue = transferAccountId || null;
 
+  const isRecurring = recurrence !== null && (type === "income" || type === "expense");
+  let savedId: string;
+
   if (id) {
+    const existing = await sql`
+      SELECT recurrence_parent_id FROM transactions
+      WHERE id = ${id} AND user_id = ${user.id}
+      LIMIT 1`;
+    if (existing.length === 0) return fail("Lançamento não encontrado.");
+    const existingParentId = existing[0].recurrence_parent_id
+      ? String(existing[0].recurrence_parent_id)
+      : null;
+    const keepParentId = existingParentId && recurrence ? existingParentId : null;
     const rows = await sql`
       UPDATE transactions
       SET type = ${type}, amount_cents = ${amount}, description = ${description},
           date = ${date}::date, account_id = ${accountId}, category_id = ${categoryValue},
-          transfer_account_id = ${transferValue}, notes = ${notes}, recurrence = ${recurrence}
+          transfer_account_id = ${transferValue}, notes = ${notes}, recurrence = ${recurrence},
+          recurrence_parent_id = ${keepParentId}::uuid
       WHERE id = ${id} AND user_id = ${user.id}
       RETURNING id`;
     if (rows.length === 0) return fail("Lançamento não encontrado.");
+    savedId = String(rows[0].id);
+
+    // Ao editar o lançamento principal, recria as ocorrências futuras sem duplicar.
+    if (!existingParentId) {
+      await sql`
+        DELETE FROM transactions
+        WHERE user_id = ${user.id} AND recurrence_parent_id = ${savedId}`;
+      if (isRecurring && recurrence) {
+        await createRecurringOccurrences(user.id, savedId, {
+          type,
+          amountCents: amount,
+          description,
+          date,
+          accountId,
+          categoryId: categoryValue,
+          notes,
+          recurrence,
+        });
+      }
+    }
   } else {
-    await sql`
+    const inserted = await sql`
       INSERT INTO transactions
         (user_id, type, amount_cents, description, date, account_id, category_id, transfer_account_id, notes, recurrence)
       VALUES (${user.id}, ${type}, ${amount}, ${description}, ${date}::date,
-              ${accountId}, ${categoryValue}, ${transferValue}, ${notes}, ${recurrence})`;
+              ${accountId}, ${categoryValue}, ${transferValue}, ${notes}, ${recurrence})
+      RETURNING id`;
+    savedId = String(inserted[0].id);
+    if (isRecurring && recurrence) {
+      await createRecurringOccurrences(user.id, savedId, {
+        type,
+        amountCents: amount,
+        description,
+        date,
+        accountId,
+        categoryId: categoryValue,
+        notes,
+        recurrence,
+      });
+    }
   }
   revalidatePath("/", "layout");
   return { ok: true };
