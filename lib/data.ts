@@ -17,9 +17,11 @@ import type {
 const n = (v: unknown) => Number(v ?? 0);
 
 export async function getAccounts(userId: string): Promise<Account[]> {
+  const today = todayISO();
   const rows = await sql`
     SELECT a.id, a.name, a.type, a.initial_balance_cents, a.color, a.archived,
       a.credit_limit_cents, a.credit_brand, a.credit_closing_day, a.credit_due_day,
+      CASE WHEN a.type = 'credit' THEN inv.current_invoice_cents ELSE NULL END AS current_invoice_cents,
       (a.initial_balance_cents
         + COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'income' AND t.account_id = a.id), 0)
         - COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'expense' AND t.account_id = a.id), 0)
@@ -27,6 +29,38 @@ export async function getAccounts(userId: string): Promise<Account[]> {
         - COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'transfer' AND t.account_id = a.id), 0)
       ) AS balance_cents
     FROM accounts a
+    LEFT JOIN LATERAL (
+      SELECT COALESCE(
+        SUM(CASE WHEN t.type = 'expense' THEN t.amount_cents ELSE -t.amount_cents END),
+        0
+      )::bigint AS current_invoice_cents
+      FROM transactions t
+      WHERE a.type = 'credit'
+        AND t.account_id = a.id
+        AND t.type IN ('income', 'expense')
+        AND t.date <= ${today}::date
+        AND t.date >= CASE
+          WHEN a.credit_closing_day IS NULL THEN date_trunc('month', ${today}::date)::date
+          WHEN EXTRACT(DAY FROM ${today}::date)::int > a.credit_closing_day THEN
+            make_date(
+              EXTRACT(YEAR FROM date_trunc('month', ${today}::date))::int,
+              EXTRACT(MONTH FROM date_trunc('month', ${today}::date))::int,
+              LEAST(
+                a.credit_closing_day,
+                EXTRACT(DAY FROM (date_trunc('month', ${today}::date) + interval '1 month - 1 day'))::int
+              )
+            ) + 1
+          ELSE
+            make_date(
+              EXTRACT(YEAR FROM (date_trunc('month', ${today}::date) - interval '1 month'))::int,
+              EXTRACT(MONTH FROM (date_trunc('month', ${today}::date) - interval '1 month'))::int,
+              LEAST(
+                a.credit_closing_day,
+                EXTRACT(DAY FROM (date_trunc('month', ${today}::date) - interval '1 day'))::int
+              )
+            ) + 1
+        END
+    ) inv ON a.type = 'credit'
     WHERE a.user_id = ${userId}
     ORDER BY a.archived ASC, a.created_at ASC`;
   return rows.map((r) => ({
@@ -41,6 +75,7 @@ export async function getAccounts(userId: string): Promise<Account[]> {
     credit_brand: (r.credit_brand as string | null) ?? null,
     credit_closing_day: r.credit_closing_day == null ? null : Number(r.credit_closing_day),
     credit_due_day: r.credit_due_day == null ? null : Number(r.credit_due_day),
+    current_invoice_cents: r.current_invoice_cents == null ? null : n(r.current_invoice_cents),
   }));
 }
 

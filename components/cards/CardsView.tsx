@@ -10,7 +10,7 @@ import { formatBRL } from "@/lib/format";
 import type { Account, Category } from "@/lib/types";
 
 function cardUsage(card: Account) {
-  const used = Math.max(0, -card.balance_cents);
+  const used = Math.max(0, card.current_invoice_cents ?? 0);
   const limit = card.credit_limit_cents ?? 0;
   return { used, limit, available: Math.max(0, limit - used) };
 }

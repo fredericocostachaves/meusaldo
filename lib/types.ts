@@ -45,6 +45,7 @@ export type Account = {
   credit_brand: string | null;
   credit_closing_day: number | null;
   credit_due_day: number | null;
+  current_invoice_cents: number | null;
 };
 
 export type Category = {
