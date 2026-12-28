@@ -423,8 +423,12 @@ export function ImportModal({
                 sugeridas automaticamente pela descrição; defina uma categoria padrão ou ajuste item a item.
               </p>
               {aiLoading && (
-                <p className="text-xs text-emerald-700">
-                  Consultando a IA para identificar os lançamentos sem categoria...
+                <p role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-emerald-700">
+                  <span
+                    aria-hidden
+                    className="inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent"
+                  />
+                  Buscando categorias para os lançamentos sem categoria...
                 </p>
               )}
               {!aiLoading && aiSuggested > 0 && (
