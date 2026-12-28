@@ -1,5 +1,7 @@
 # MeuSaldo — Controle financeiro pessoal
 
+🌐 **Produção:** https://meusaldo-rouge.vercel.app
+
 Aplicação completa de controle financeiro pessoal construída com **Next.js 16**, **React 19**, **Tailwind CSS 4** e **PostgreSQL (Neon)**.
 
 ## Funcionalidades
