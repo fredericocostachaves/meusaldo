@@ -21,9 +21,12 @@ export function DonutChart({
   let offset = 0;
 
   return (
-    <div className="flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:justify-center">
-      <div className="relative shrink-0" style={{ width: size, height: size }}>
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Gráfico de distribuição">
+    <div className="flex flex-col items-center gap-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-6">
+      <div
+        className="relative shrink-0"
+        style={{ width: size, maxWidth: "100%", aspectRatio: "1 / 1" }}
+      >
+        <svg className="block h-full w-full" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="Gráfico de distribuição">
           <circle
             cx={size / 2}
             cy={size / 2}
@@ -61,7 +64,7 @@ export function DonutChart({
           {centerValue && <span className="mt-0.5 text-lg font-bold text-slate-900">{centerValue}</span>}
         </div>
       </div>
-      <ul className="w-full space-y-2 sm:max-w-[230px]">
+      <ul className="w-full min-w-0 space-y-2 sm:flex-1 sm:basis-36 sm:max-w-[230px]">
         {slices.map((slice) => (
           <li key={slice.label} className="flex items-center justify-between gap-3 text-sm">
             <span className="flex min-w-0 items-center gap-2">
