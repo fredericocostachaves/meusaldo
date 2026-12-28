@@ -117,6 +117,22 @@ export function invoiceCycleForMonth(
   return { start: addDaysToDate(prevClosing, 1), end };
 }
 
+/**
+ * Mês de referência da fatura a partir do vencimento.
+ * Se o vencimento é antes do fechamento no mês, a fatura fecha no mês anterior.
+ */
+export function invoiceMonthForDueDate(
+  dueDate: string,
+  closingDay: number | null,
+  dueDay: number | null,
+): string {
+  const month = dueDate.slice(0, 7);
+  if (closingDay && dueDay && dueDay < closingDay) {
+    return addMonths(month, -1);
+  }
+  return month;
+}
+
 export function recurrenceStepDate(
   date: string,
   frequency: RecurrenceFrequency,

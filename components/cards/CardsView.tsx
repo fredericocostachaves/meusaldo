@@ -17,6 +17,7 @@ export type CardInvoice = {
   cycleStart: string;
   cycleEnd: string;
   transactions: Transaction[];
+  invoiceTotalCents?: number | null;
 };
 
 function cardUsage(card: Account) {
@@ -55,7 +56,10 @@ export function CardsView({
   const invoiceIncomes = invoiceTransactions
     .filter((tx) => tx.type === "income")
     .reduce((sum, tx) => sum + tx.amount_cents, 0);
-  const invoiceTotal = invoiceExpenses - invoiceIncomes;
+  const invoiceItemsTotal = invoiceExpenses - invoiceIncomes;
+  const invoiceTotal = invoice?.invoiceTotalCents ?? invoiceItemsTotal;
+  const invoiceTotalFromFile =
+    invoice?.invoiceTotalCents != null && invoice.invoiceTotalCents !== invoiceItemsTotal;
 
   const active = cards.filter((c) => !c.archived);
   const activeUsage = active.map(cardUsage);
@@ -227,6 +231,11 @@ export function CardsView({
               </span>
             )}
             <span className="font-bold text-slate-900">Total: {formatBRL(invoiceTotal)}</span>
+            {invoiceTotalFromFile && (
+              <span className="text-xs text-slate-500">
+                Valor informado na fatura importada (soma dos lançamentos: {formatBRL(invoiceItemsTotal)}).
+              </span>
+            )}
           </div>
 
           {invoiceTransactions.length === 0 ? (

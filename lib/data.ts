@@ -79,6 +79,19 @@ export async function getAccounts(userId: string): Promise<Account[]> {
   }));
 }
 
+export async function getCardInvoiceTotal(
+  userId: string,
+  accountId: string,
+  month: string,
+): Promise<number | null> {
+  const rows = await sql`
+    SELECT total_cents
+    FROM credit_card_invoices
+    WHERE user_id = ${userId} AND account_id = ${accountId} AND month = ${month}
+    LIMIT 1`;
+  return rows.length > 0 ? n(rows[0].total_cents) : null;
+}
+
 export async function getCategories(userId: string): Promise<Category[]> {
   const rows = await sql`
     SELECT id, name, kind, color, icon

@@ -77,6 +77,17 @@ CREATE INDEX IF NOT EXISTS transactions_user_category_idx ON transactions (user_
 CREATE UNIQUE INDEX IF NOT EXISTS transactions_import_dedupe_idx
   ON transactions (user_id, account_id, external_id) WHERE external_id IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS credit_card_invoices (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  month text NOT NULL CHECK (month ~ '^[0-9]{4}-[0-9]{2}$'),
+  due_date date,
+  total_cents bigint NOT NULL CHECK (total_cents >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (account_id, month)
+);
+
 CREATE TABLE IF NOT EXISTS budgets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

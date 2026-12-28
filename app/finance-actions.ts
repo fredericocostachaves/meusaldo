@@ -4,7 +4,13 @@ import { createHash } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { sql } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { addMonthsToDate, isValidISODate, isValidMonth, parseAmountToCents } from "@/lib/format";
+import {
+  addMonthsToDate,
+  invoiceMonthForDueDate,
+  isValidISODate,
+  isValidMonth,
+  parseAmountToCents,
+} from "@/lib/format";
 import { createRecurringOccurrences, getCategories } from "@/lib/data";
 import { FALLBACK_CATEGORY_NAMES, normalizeImportText } from "@/lib/import-categories";
 import { suggestCategoriesWithGemini } from "@/lib/gemini-categories";
@@ -331,6 +337,34 @@ export async function importTransactionsAction(
      RETURNING id`,
     [user.id, accountId, JSON.stringify(rows)],
   );
+  const invoiceDueDate = text(formData, "invoice_due_date");
+  const invoiceTotalRaw = text(formData, "invoice_total_cents");
+  const invoiceTotal = Number(invoiceTotalRaw);
+  if (
+    isValidISODate(invoiceDueDate) &&
+    invoiceTotalRaw !== "" &&
+    Number.isInteger(invoiceTotal) &&
+    invoiceTotal >= 0
+  ) {
+    const accountRows = await sql`
+      SELECT type, credit_closing_day, credit_due_day
+      FROM accounts
+      WHERE id = ${accountId} AND user_id = ${user.id}
+      LIMIT 1`;
+    const account = accountRows[0];
+    if (account && account.type === "credit") {
+      const month = invoiceMonthForDueDate(
+        invoiceDueDate,
+        account.credit_closing_day == null ? null : Number(account.credit_closing_day),
+        account.credit_due_day == null ? null : Number(account.credit_due_day),
+      );
+      await sql`
+        INSERT INTO credit_card_invoices (user_id, account_id, month, due_date, total_cents)
+        VALUES (${user.id}, ${accountId}, ${month}, ${invoiceDueDate}::date, ${invoiceTotal})
+        ON CONFLICT (account_id, month) DO UPDATE
+        SET due_date = EXCLUDED.due_date, total_cents = EXCLUDED.total_cents`;
+    }
+  }
   revalidatePath("/", "layout");
   const imported = inserted.length;
   return { ok: true, imported, skipped: rows.length - imported };

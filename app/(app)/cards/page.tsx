@@ -1,6 +1,6 @@
 import { CardsView, type CardInvoice } from "@/components/cards/CardsView";
 import { requireUser } from "@/lib/auth";
-import { getAccounts, getCategories, getTransactions } from "@/lib/data";
+import { getAccounts, getCardInvoiceTotal, getCategories, getTransactions } from "@/lib/data";
 import { currentMonth, invoiceCycleForMonth, isValidMonth } from "@/lib/format";
 
 export const metadata = { title: "Cartões de crédito" };
@@ -31,17 +31,21 @@ export default async function CardsPage({
   let invoice: CardInvoice | undefined;
   if (selectedCard) {
     const cycle = invoiceCycleForMonth(month, selectedCard.credit_closing_day);
-    const rows = await getTransactions(user.id, {
-      accountId: selectedCard.id,
-      fromDate: cycle.start,
-      toDate: cycle.end,
-    });
+    const [rows, invoiceTotalCents] = await Promise.all([
+      getTransactions(user.id, {
+        accountId: selectedCard.id,
+        fromDate: cycle.start,
+        toDate: cycle.end,
+      }),
+      getCardInvoiceTotal(user.id, selectedCard.id, month),
+    ]);
     invoice = {
       cardId: selectedCard.id,
       month,
       cycleStart: cycle.start,
       cycleEnd: cycle.end,
       transactions: rows.filter((row) => row.type === "income" || row.type === "expense"),
+      invoiceTotalCents,
     };
   }
 

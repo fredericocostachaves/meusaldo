@@ -662,6 +662,12 @@ export function ImportModal({
             <input type="hidden" name="category_expense_id" value={expenseCategoryId} />
             <input type="hidden" name="category_income_id" value={incomeCategoryId} />
             <input type="hidden" name="transactions" value={payload} />
+            <input type="hidden" name="invoice_due_date" value={parsed?.invoiceDueDate ?? ""} />
+            <input
+              type="hidden"
+              name="invoice_total_cents"
+              value={parsed?.invoiceTotalCents != null ? String(parsed.invoiceTotalCents) : ""}
+            />
             <button type="button" onClick={onClose} className="btn-secondary">Cancelar</button>
             <SubmitButton
               className="btn-primary"
