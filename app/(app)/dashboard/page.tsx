@@ -158,10 +158,10 @@ export default async function DashboardPage({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-5">
-        <div className="card p-5 lg:col-span-3">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-bold text-slate-900">Lançamentos recentes</h2>
-            <Link href="/transactions" className="text-sm font-semibold text-emerald-600 hover:text-emerald-700">
+        <div className="card min-w-0 p-5 lg:col-span-3">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <h2 className="min-w-0 text-base font-bold text-slate-900">Lançamentos recentes</h2>
+            <Link href="/transactions" className="shrink-0 whitespace-nowrap text-sm font-semibold text-emerald-600 hover:text-emerald-700">
               Ver todos
             </Link>
           </div>
@@ -193,7 +193,7 @@ export default async function DashboardPage({
                       </p>
                     </div>
                     <span
-                      className={`shrink-0 text-sm font-bold ${
+                      className={`shrink-0 whitespace-nowrap text-right text-sm font-bold ${
                         positive ? "text-emerald-600" : isTransfer ? "text-slate-500" : "text-slate-800"
                       }`}
                     >
@@ -207,11 +207,11 @@ export default async function DashboardPage({
           )}
         </div>
 
-        <div className="space-y-4 lg:col-span-2">
-          <div className="card p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900">Orçamentos do mês</h2>
-              <Link href={`/budgets?month=${month}`} className="text-sm font-semibold text-emerald-600 hover:text-emerald-700">
+        <div className="min-w-0 space-y-4 lg:col-span-2">
+          <div className="card min-w-0 p-5">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h2 className="min-w-0 text-base font-bold text-slate-900">Orçamentos do mês</h2>
+              <Link href={`/budgets?month=${month}`} className="shrink-0 whitespace-nowrap text-sm font-semibold text-emerald-600 hover:text-emerald-700">
                 Gerenciar
               </Link>
             </div>
@@ -222,14 +222,17 @@ export default async function DashboardPage({
                 {budgets.slice(0, 4).map((b) => {
                   const pct = b.limit_cents > 0 ? Math.round((b.spent_cents / b.limit_cents) * 100) : 0;
                   return (
-                    <li key={b.id}>
-                      <div className="mb-1.5 flex items-center justify-between text-sm">
-                        <span className="font-medium text-slate-700">{b.category_name}</span>
-                        <span className={`text-xs font-semibold ${pct > 100 ? "text-rose-600" : "text-slate-500"}`}>
-                          {pct}% · {formatBRL(b.spent_cents)} / {formatBRL(b.limit_cents)}
+                    <li key={b.id} className="min-w-0">
+                      <div className="mb-1.5 flex items-center justify-between gap-2 text-sm">
+                        <span className="min-w-0 truncate font-medium text-slate-700">{b.category_name}</span>
+                        <span className={`shrink-0 whitespace-nowrap text-xs font-semibold ${pct > 100 ? "text-rose-600" : "text-slate-500"}`}>
+                          {pct}%
                         </span>
                       </div>
                       <ProgressBar value={b.spent_cents} max={b.limit_cents} color={b.category_color} />
+                      <p className="mt-1.5 break-words text-xs text-slate-500">
+                        {formatBRL(b.spent_cents)} de {formatBRL(b.limit_cents)}
+                      </p>
                     </li>
                   );
                 })}
@@ -237,10 +240,10 @@ export default async function DashboardPage({
             )}
           </div>
 
-          <div className="card p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900">Metas</h2>
-              <Link href="/goals" className="text-sm font-semibold text-emerald-600 hover:text-emerald-700">
+          <div className="card min-w-0 p-5">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h2 className="min-w-0 text-base font-bold text-slate-900">Metas</h2>
+              <Link href="/goals" className="shrink-0 whitespace-nowrap text-sm font-semibold text-emerald-600 hover:text-emerald-700">
                 Gerenciar
               </Link>
             </div>
@@ -251,10 +254,10 @@ export default async function DashboardPage({
                 {goals.slice(0, 4).map((g) => {
                   const pct = Math.min(100, Math.round((g.saved_cents / g.target_cents) * 100));
                   return (
-                    <li key={g.id}>
-                      <div className="mb-1.5 flex items-center justify-between text-sm">
-                        <span className="font-medium text-slate-700">{g.name}</span>
-                        <span className="text-xs font-semibold text-slate-500">{pct}%</span>
+                    <li key={g.id} className="min-w-0">
+                      <div className="mb-1.5 flex items-center justify-between gap-2 text-sm">
+                        <span className="min-w-0 break-words font-medium text-slate-700">{g.name}</span>
+                        <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-slate-500">{pct}%</span>
                       </div>
                       <ProgressBar value={g.saved_cents} max={g.target_cents} color={g.color} />
                     </li>
