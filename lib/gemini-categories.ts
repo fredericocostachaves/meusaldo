@@ -3,6 +3,7 @@ import type { Category, CategoryKind } from "./types";
 export type GeminiCategoryItem = {
   type: CategoryKind;
   description: string;
+  city?: string | null;
 };
 
 export type GeminiCategoryResult = {
@@ -42,7 +43,10 @@ function buildPrompt(
 ): string {
   const categoryLines = categories.map((c) => `${c.id} | ${c.name} | ${c.kind}`).join("\n");
   const itemLines = items
-    .map((item, i) => `i=${i} | tipo=${item.type} | "${item.description}"`)
+    .map(
+      (item, i) =>
+        `i=${i} | tipo=${item.type} | "${item.description}"${item.city ? ` | cidade=${item.city}` : ""}`,
+    )
     .join("\n");
 
   const lines = [
@@ -50,6 +54,9 @@ function buildPrompt(
     "Para cada lançamento, identifique a categoria mais adequada dentre as categorias do usuário (respeitando o tipo) e explique brevemente o que a descrição significa.",
     'Descrições bancárias costumam vir abreviadas, truncadas ou com ruído. Exemplo: "CAJOOKIE" é uma loja de cookies/alimentação; prefixos como "PG*", "MP*" e "PIX" indicam o meio de pagamento, não o estabelecimento.',
     'Estabelecimentos de bebidas alcoólicas (cervejarias, distribuidoras de bebidas, cervejas, vinhos e destilados) devem ser classificados em Lazer (ou categoria equivalente de entretenimento), quando existir.',
+    "Se a descrição parecer razão social (ex.: LTDA, S/A) ou tiver CNPJ, identifique o nome fantasia e a atividade da empresa (ex.: ANTONIO S DE BRITO LTDA é MERCADINHO SUPER COMPRAS, então Mercado).",
+    "Academias, personal trainers e atividades físicas são Saúde; escolas, faculdades e institutos de ensino são Educação; restaurantes e lanchonetes são Alimentação; postos de combustível são Transporte.",
+    'O padrão "XX DE YY" indica a parcela XX de YY de uma compra parcelada; classifique pelo estabelecimento.',
     "Se não houver categoria adequada ou a confiança for baixa, use null.",
   ];
   if (options.googleSearch) {
@@ -210,44 +217,21 @@ export async function suggestCategoriesWithGemini(
   const tavilyKey = process.env.TAVILY_API_KEY;
 
   if (tavilyKey) {
-    const initial = await classifyWithGemini(apiKey, model, items, categories, {
-      googleSearch: false,
-    });
-    if (!initial) return empty;
-    const uncertain = items
-      .map((_, i) => i)
-      .filter((i) => !initial[i].categoryId || initial[i].confidence === "low")
-      .slice(0, MAX_TAVILY_SEARCHES);
-    if (uncertain.length === 0) return initial;
-
+    const toSearch = items.slice(0, MAX_TAVILY_SEARCHES);
     const searches = await Promise.all(
-      uncertain.map(async (index) => ({
-        index,
-        results: await tavilySearch(items[index].description, tavilyKey),
-      })),
+      toSearch.map(async (item) => {
+        const query = `${item.description.replace(/\b\d{1,2}\s+de\s+\d{1,2}\b/gi, "").trim()} ${item.city ?? ""}`
+          .replace(/\s+/g, " ")
+          .trim();
+        return tavilySearch(query, tavilyKey);
+      }),
     );
-    const withResults = searches.filter((s) => s.results.length > 0);
-    if (withResults.length === 0) return initial;
-
-    const subItems = withResults.map((s) => items[s.index]);
-    const context = buildContext(subItems, withResults.map((s) => s.results));
-    const refined = await classifyWithGemini(apiKey, model, subItems, categories, {
+    const context = buildContext(toSearch, searches);
+    const results = await classifyWithGemini(apiKey, model, items, categories, {
       googleSearch: false,
-      context,
+      context: context || undefined,
     });
-    if (!refined) return initial;
-
-    const merged = initial.map((r) => ({ ...r }));
-    withResults.forEach((search, j) => {
-      const result = refined[j];
-      if (!result) return;
-      if (result.categoryId && result.confidence !== "low") {
-        merged[search.index] = result;
-      } else if (result.explanation) {
-        merged[search.index] = { ...merged[search.index], explanation: result.explanation };
-      }
-    });
-    return merged;
+    return results ?? empty;
   }
 
   // Sem Tavily: usa busca do Google quando disponível; na camada gratuita, tenta só com o modelo.

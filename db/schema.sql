@@ -95,6 +95,11 @@ CREATE TABLE IF NOT EXISTS goals (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Categoria padrão "Mercado" para todos os usuários.
+INSERT INTO categories (user_id, name, kind, color)
+SELECT u.id, 'Mercado', 'expense', '#eab308' FROM users u
+ON CONFLICT DO NOTHING;
+
 -- Lançamentos sem categoria passam a usar "Outras receitas"/"Outras despesas".
 INSERT INTO categories (user_id, name, kind, color)
 SELECT DISTINCT t.user_id,

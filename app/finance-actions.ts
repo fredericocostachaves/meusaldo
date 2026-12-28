@@ -8,7 +8,11 @@ import { isValidISODate, isValidMonth, parseAmountToCents } from "@/lib/format";
 import { getCategories } from "@/lib/data";
 import { FALLBACK_CATEGORY_NAMES, normalizeImportText } from "@/lib/import-categories";
 import { suggestCategoriesWithGemini } from "@/lib/gemini-categories";
-import { ImportParseError, type PdfImportResultState } from "@/lib/import-parse";
+import {
+  ImportParseError,
+  splitDescriptionDetails,
+  type PdfImportResultState,
+} from "@/lib/import-parse";
 import { extractPdfInvoice, PdfImportError } from "@/lib/pdf-import";
 import type {
   ActionState,
@@ -58,6 +62,34 @@ async function ensureFallbackCategory(
     LIMIT 1`;
   if (again.length > 0) return String(again[0].id);
   throw new Error("Não foi possível obter a categoria padrão.");
+}
+
+function addMonthsToDate(date: string, delta: number): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const target = new Date(Date.UTC(y, m - 1 + delta, 1));
+  const yy = target.getUTCFullYear();
+  const mm = target.getUTCMonth();
+  const lastDay = new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate();
+  const dd = Math.min(d, lastDay);
+  return `${yy}-${String(mm + 1).padStart(2, "0")}-${String(dd).padStart(2, "0")}`;
+}
+
+function nextInstallmentDescription(description: string, number: number): string {
+  const matches = [...description.matchAll(/(\d{1,2})\s+DE\s+(\d{1,2})/gi)];
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const match = matches[i];
+    const n = Number(match[1]);
+    const total = Number(match[2]);
+    if (n >= 1 && total > n && total <= 48) {
+      const index = match.index ?? 0;
+      const replaced = match[0].replace(
+        match[1],
+        String(number).padStart(match[1].length, "0"),
+      );
+      return description.slice(0, index) + replaced + description.slice(index + match[0].length);
+    }
+  }
+  return description;
 }
 
 export async function saveTransactionAction(
@@ -173,12 +205,27 @@ export async function importTransactionsAction(
         ? providedCategory
         : defaultCategory(type as "income" | "expense");
     const providedId = typeof r.external_id === "string" ? r.external_id.trim().slice(0, 180) : "";
-    const externalId =
-      providedId ||
-      `txt:${createHash("sha1")
-        .update(`${date}|${type}|${amount}|${description.toLowerCase()}`)
+    const insNumber = Number(r.installment_number);
+    const insTotal = Number(r.installment_total);
+    const isInstallment =
+      type === "expense" &&
+      Number.isInteger(insNumber) &&
+      Number.isInteger(insTotal) &&
+      insNumber >= 1 &&
+      insTotal >= insNumber &&
+      insTotal <= 48;
+    const hashId = (desc: string) =>
+      `inst:${createHash("sha1")
+        .update(`${type}|${amount}|${desc.toLowerCase()}`)
         .digest("hex")
         .slice(0, 32)}`;
+    const externalId = isInstallment
+      ? hashId(description)
+      : providedId ||
+        `txt:${createHash("sha1")
+          .update(`${date}|${type}|${amount}|${description.toLowerCase()}`)
+          .digest("hex")
+          .slice(0, 32)}`;
     rows.push({
       type,
       amount_cents: amount,
@@ -187,6 +234,20 @@ export async function importTransactionsAction(
       external_id: externalId,
       category_id: categoryId,
     });
+
+    if (isInstallment && insTotal > insNumber) {
+      for (let k = insNumber + 1; k <= insTotal; k++) {
+        const futureDescription = nextInstallmentDescription(description, k);
+        rows.push({
+          type,
+          amount_cents: amount,
+          description: futureDescription,
+          date: addMonthsToDate(date, k - insNumber),
+          external_id: hashId(futureDescription),
+          category_id: categoryId,
+        });
+      }
+    }
   }
   if (rows.length === 0) return fail("Nenhum lançamento válido encontrado no arquivo.");
 
@@ -274,13 +335,19 @@ export async function suggestCategoriesAction(
   if (!Array.isArray(items) || items.length === 0) return { ok: true, suggestions: [] };
 
   try {
-    const requested: { index: number; type: "income" | "expense"; description: string }[] = [];
+    const requested: {
+      index: number;
+      type: "income" | "expense";
+      description: string;
+      city: string | null;
+    }[] = [];
     for (let i = 0; i < items.length && i < 500; i++) {
       const raw = (items[i] ?? {}) as Record<string, unknown>;
       const type = raw.type === "income" ? "income" : raw.type === "expense" ? "expense" : null;
+      const city = typeof raw.city === "string" ? raw.city.trim().slice(0, 80) || null : null;
       const description = String(raw.description ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
       if (!type || !description) continue;
-      requested.push({ index: i, type, description });
+      requested.push({ index: i, type, description, city });
     }
     if (requested.length === 0) return { ok: true, suggestions: [] };
 
@@ -300,14 +367,19 @@ export async function suggestCategoriesAction(
       const type = String(r.type);
       if (type !== "income" && type !== "expense") continue;
       if (categoryKind.get(categoryId) !== type) continue;
-      const key = `${type}|${normalizeImportText(String(r.description))}`;
+      const rawDesc = String(r.description);
+      const key = `${type}|${normalizeImportText(rawDesc)}`;
       history.set(key, categoryId);
+      const split = splitDescriptionDetails(rawDesc);
+      if (split.description) {
+        history.set(`${type}|${normalizeImportText(split.description)}`, categoryId);
+      }
     }
 
     const suggestions: CategorySuggestion[] = [];
     const pending = new Map<
       string,
-      { type: "income" | "expense"; description: string; indexes: number[] }
+      { type: "income" | "expense"; description: string; city: string | null; indexes: number[] }
     >();
     for (const item of requested) {
       const key = `${item.type}|${normalizeImportText(item.description)}`;
@@ -323,6 +395,7 @@ export async function suggestCategoriesAction(
         pending.set(key, {
           type: item.type,
           description: item.description,
+          city: item.city,
           indexes: [item.index],
         });
       }
@@ -331,11 +404,11 @@ export async function suggestCategoriesAction(
     const groups = [...pending.values()];
     if (groups.length > 0) {
       const results = await suggestCategoriesWithGemini(
-        groups.map((g) => ({ type: g.type, description: g.description })),
+        groups.map((g) => ({ type: g.type, description: g.description, city: g.city })),
         categories,
       );
       results.forEach((result, i) => {
-        if (!result.categoryId || result.confidence === "low") return;
+        if (!result.categoryId) return;
         for (const index of groups[i].indexes) {
           suggestions.push({
             index,

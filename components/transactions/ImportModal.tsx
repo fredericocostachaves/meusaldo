@@ -9,7 +9,11 @@ import {
 } from "@/app/finance-actions";
 import { FormError, Modal, SubmitButton } from "@/components/ui";
 import { formatBRL, formatDateBR } from "@/lib/format";
-import { fallbackCategoryId, inferCategory } from "@/lib/import-categories";
+import {
+  fallbackCategoryId,
+  inferCategory,
+  normalizeImportText,
+} from "@/lib/import-categories";
 import {
   decodeImportFile,
   ImportParseError,
@@ -18,6 +22,7 @@ import {
   type ImportParseResult,
 } from "@/lib/import-parse";
 import type { Account, Category, ImportActionState } from "@/lib/types";
+import type { CategoryHistory } from "@/lib/data";
 
 const initial: ImportActionState = {};
 const FORMAT_LABEL = { ofx: "OFX", ofc: "OFC", txt: "TXT", pdf: "PDF" } as const;
@@ -28,12 +33,14 @@ export function ImportModal({
   onClose,
   accounts,
   categories,
+  categoryHistory = {},
   defaultAccountId,
 }: {
   open: boolean;
   onClose: () => void;
   accounts: Account[];
   categories: Category[];
+  categoryHistory?: CategoryHistory;
   defaultAccountId?: string;
 }) {
   const router = useRouter();
@@ -73,7 +80,12 @@ export function ImportModal({
     const missing = result.transactions
       .map((tx, index) => ({ tx, index }))
       .filter(({ index }) => !local[index])
-      .map(({ tx, index }) => ({ index, type: tx.type, description: tx.description }));
+      .map(({ tx, index }) => ({
+        index,
+        type: tx.type,
+        description: tx.description,
+        city: tx.city ?? null,
+      }));
     if (missing.length === 0) {
       setAiLoading(false);
       setAiPendingRows([]);
@@ -83,7 +95,7 @@ export function ImportModal({
     setAiLoading(true);
     try {
       const response = await suggestCategoriesAction(
-        missing.map(({ type, description }) => ({ type, description })),
+        missing.map(({ type, description, city }) => ({ type, description, city })),
       );
       if (requestId !== aiRequestRef.current || !response.ok || !response.suggestions) return;
       const byRow = new Map<number, string>();
@@ -116,7 +128,13 @@ export function ImportModal({
     touchedRowsRef.current = new Set();
     const local = result.transactions.map((tx) => {
       const defaultCategory = tx.type === "expense" ? expenseCategoryId : incomeCategoryId;
-      return defaultCategory || inferCategory(tx, categories) || "";
+      if (defaultCategory) return defaultCategory;
+      const historyKey = `${tx.type}|${normalizeImportText(tx.description)}`;
+      const historyCategory = categoryHistory[historyKey];
+      if (historyCategory && categories.some((c) => c.id === historyCategory && c.kind === tx.type)) {
+        return historyCategory;
+      }
+      return inferCategory(tx, categories) || "";
     });
     setRowCategories(
       result.transactions.map(
@@ -217,6 +235,18 @@ export function ImportModal({
 
   const summary = parsed ? summarizeImport(parsed.transactions) : null;
   const listAccounts = activeAccounts.length > 0 ? activeAccounts : accounts;
+  const futureInstallments = parsed
+    ? parsed.transactions.reduce((sum, tx) => {
+        const n = tx.installment_number ?? 0;
+        const total = tx.installment_total ?? 0;
+        return sum + (tx.type === "expense" && total > n ? total - n : 0);
+      }, 0)
+    : 0;
+  const invoiceMismatch =
+    parsed != null &&
+    parsed.invoiceTotalCents != null &&
+    parsed.itemsTotalCents != null &&
+    Math.abs(parsed.invoiceTotalCents - parsed.itemsTotalCents) > 1;
 
   function applyDefaultCategory(kind: "expense" | "income", categoryId: string) {
     if (kind === "expense") setExpenseCategoryId(categoryId);
@@ -374,6 +404,11 @@ export function ImportModal({
                 {parsed.invoiceTotalCents != null && (
                   <span className="text-slate-600">Total da fatura: {formatBRL(parsed.invoiceTotalCents)}</span>
                 )}
+                {futureInstallments > 0 && (
+                  <span className="text-violet-700">
+                    {futureInstallments} parcela(s) futura(s) serão criadas
+                  </span>
+                )}
                 {aiLoading && (
                   <span
                     role="status"
@@ -389,11 +424,24 @@ export function ImportModal({
                 )}
               </div>
 
+              {invoiceMismatch && parsed && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+                  <p className="font-semibold">
+                    O total da fatura ({formatBRL(parsed.invoiceTotalCents ?? 0)}) não confere com a soma dos itens
+                    lidos ({formatBRL(parsed.itemsTotalCents ?? 0)}).
+                  </p>
+                  <p className="mt-1">
+                    O PDF pode não ter sido lido corretamente. Revise os lançamentos antes de importar.
+                  </p>
+                </div>
+              )}
+
               <div className="max-h-72 overflow-auto rounded-xl border border-slate-200">
                 <table className="w-full text-left text-xs">
                   <thead className="sticky top-0 bg-slate-50 text-slate-500">
                     <tr>
                       <th className="px-3 py-2 font-semibold">Data</th>
+                      <th className="px-3 py-2 font-semibold">Cidade</th>
                       <th className="w-full px-3 py-2 font-semibold">Descrição</th>
                       <th className="px-3 py-2 font-semibold">Categoria</th>
                       <th className="px-3 py-2 text-right font-semibold">Valor</th>
@@ -403,7 +451,20 @@ export function ImportModal({
                     {parsed.transactions.slice(0, PREVIEW_LIMIT).map((tx, i) => (
                       <tr key={`${tx.date}-${i}`}>
                         <td className="whitespace-nowrap px-3 py-2 text-slate-500">{formatDateBR(tx.date)}</td>
-                        <td className="min-w-48 whitespace-normal break-words px-3 py-2 font-medium text-slate-800">{tx.description}</td>
+                        <td className="whitespace-nowrap px-3 py-2 text-slate-500">{tx.city || "—"}</td>
+                        <td className="min-w-48 whitespace-normal break-words px-3 py-2 font-medium text-slate-800">
+                          {tx.description}
+                          {tx.installment_number && tx.installment_total ? (
+                            <span className="mt-0.5 block">
+                              <span className="inline-block rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
+                                Parcelada {tx.installment_number}/{tx.installment_total}
+                                {tx.installment_total > tx.installment_number
+                                  ? ` · +${tx.installment_total - tx.installment_number} futura(s)`
+                                  : ""}
+                              </span>
+                            </span>
+                          ) : null}
+                        </td>
                         <td className="px-3 py-1.5">
                           <div className="flex items-center gap-1.5">
                             <select

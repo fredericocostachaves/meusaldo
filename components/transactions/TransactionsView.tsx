@@ -9,6 +9,7 @@ import { ImportModal } from "@/components/transactions/ImportModal";
 import { TransactionForm } from "@/components/transactions/TransactionForm";
 import { formatBRL, formatDateBR } from "@/lib/format";
 import type { Account, Category, Transaction } from "@/lib/types";
+import type { CategoryHistory } from "@/lib/data";
 
 export type TransactionFiltersUI = {
   month: string;
@@ -24,6 +25,7 @@ export function TransactionsView({
   transactions,
   accounts,
   categories,
+  categoryHistory,
   openNew = false,
 }: {
   month: string;
@@ -31,6 +33,7 @@ export function TransactionsView({
   transactions: Transaction[];
   accounts: Account[];
   categories: Category[];
+  categoryHistory?: CategoryHistory;
   openNew?: boolean;
 }) {
   const router = useRouter();
@@ -212,6 +215,7 @@ export function TransactionsView({
           onClose={closeImport}
           accounts={accounts}
           categories={categories}
+          categoryHistory={categoryHistory}
           defaultAccountId={filters.account}
         />
       )}

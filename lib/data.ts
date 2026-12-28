@@ -57,6 +57,27 @@ export async function getCategories(userId: string): Promise<Category[]> {
   }));
 }
 
+export type CategoryHistory = Record<string, string>;
+
+/** Categoria escolhida anteriormente pelo usuário para cada descrição. */
+export async function getCategoryHistory(userId: string): Promise<CategoryHistory> {
+  const rows = await sql`
+    SELECT DISTINCT ON (lower(t.description), t.type)
+      t.description, t.type, t.category_id
+    FROM transactions t
+    JOIN categories c ON c.id = t.category_id
+    WHERE t.user_id = ${userId} AND t.type IN ('income', 'expense')
+    ORDER BY lower(t.description), t.type, t.created_at DESC, t.date DESC
+    LIMIT 5000`;
+  const history: CategoryHistory = {};
+  for (const r of rows) {
+    const type = String(r.type);
+    if (type !== "income" && type !== "expense") continue;
+    history[`${type}|${String(r.description).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`] = String(r.category_id);
+  }
+  return history;
+}
+
 export type TransactionFilters = {
   month?: string;
   type?: TxType | "";

@@ -3,8 +3,63 @@ export type ParsedImportTransaction = {
   amount_cents: number;
   type: "income" | "expense";
   description: string;
+  city?: string | null;
+  installment_number?: number | null;
+  installment_total?: number | null;
   external_id: string | null;
 };
+
+const CITY_NAMES = [
+  "Rio Branco", "Maceió", "Macapá", "Manaus", "Salvador", "Fortaleza", "Brasília",
+  "Vitória", "Goiânia", "São Luís", "Cuiabá", "Campo Grande", "Belo Horizonte",
+  "Belém", "João Pessoa", "Curitiba", "Recife", "Teresina", "Rio de Janeiro",
+  "Natal", "Porto Alegre", "Porto Velho", "Boa Vista", "Florianópolis",
+  "São Paulo", "Aracaju", "Palmas",
+];
+
+function foldText(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+/**
+ * Separa cidade (ex.: "... TERESINA") e parcelamento ("08 DE 12") da descrição.
+ * A cidade continua disponível para busca/contexto, mas não polui a descrição.
+ */
+export function splitDescriptionDetails(raw: string): {
+  description: string;
+  city: string | null;
+  installmentNumber: number | null;
+  installmentTotal: number | null;
+} {
+  let description = raw.replace(/\s+/g, " ").trim();
+  let city: string | null = null;
+
+  const folded = foldText(description);
+  for (const name of [...CITY_NAMES].sort((a, b) => b.length - a.length)) {
+    const suffix = ` ${foldText(name)}`;
+    if (folded.endsWith(suffix)) {
+      const start = description.length - suffix.length;
+      city = description.slice(start + 1).trim();
+      description = description.slice(0, start).trim();
+      break;
+    }
+  }
+
+  let installmentNumber: number | null = null;
+  let installmentTotal: number | null = null;
+  const matches = [...description.matchAll(/(?:^|\s)(\d{1,2})\s+DE\s+(\d{1,2})(?=\s|$)/gi)];
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const n = Number(matches[i][1]);
+    const total = Number(matches[i][2]);
+    if (n >= 1 && total >= n && total <= 48) {
+      installmentNumber = n;
+      installmentTotal = total;
+      break;
+    }
+  }
+
+  return { description, city, installmentNumber, installmentTotal };
+}
 
 export type ImportParseResult = {
   format: "ofx" | "ofc" | "txt" | "pdf";
@@ -12,6 +67,7 @@ export type ImportParseResult = {
   ignoredLines: number;
   invoiceDueDate?: string | null;
   invoiceTotalCents?: number | null;
+  itemsTotalCents?: number | null;
 };
 
 export class ImportParseError extends Error {}
@@ -133,7 +189,10 @@ function parseOfx(text: string, format: "ofx" | "ofc"): ImportParseResult {
     const amountRaw = (field("TRNAMT") || field("AMT") || "").replace(/\s/g, "").replace(",", ".");
     const amountNum = Number(amountRaw);
     const descParts = [field("NAME"), field("MEMO")].filter(Boolean);
-    const description = (descParts.join(" - ") || field("PAYEE") || "Lançamento importado").slice(0, 120);
+    const details = splitDescriptionDetails(
+      descParts.join(" - ") || field("PAYEE") || "Lançamento importado",
+    );
+    const description = details.description.slice(0, 120) || "Lançamento importado";
     const fitid = field("FITID") || field("ID") || null;
 
     if (!date || !Number.isFinite(amountNum) || amountNum === 0) {
@@ -150,6 +209,9 @@ function parseOfx(text: string, format: "ofx" | "ofc"): ImportParseResult {
       amount_cents: cents,
       type: amountNum < 0 ? "expense" : "income",
       description,
+      city: details.city,
+      installment_number: details.installmentNumber,
+      installment_total: details.installmentTotal,
       external_id: fitid ? `${format}:${fitid}` : null,
     });
   }
@@ -311,11 +373,15 @@ function parseTxt(text: string): ImportParseResult {
       ignored += 1;
       return;
     }
+    const details = splitDescriptionDetails(description.replace(/\s+/g, " ").trim() || "Lançamento importado");
     transactions.push({
       date,
       amount_cents: cents,
       type: signedAmount < 0 ? "expense" : "income",
-      description: (description.replace(/\s+/g, " ").trim() || "Lançamento importado").slice(0, 120),
+      description: details.description.slice(0, 120) || "Lançamento importado",
+      city: details.city,
+      installment_number: details.installmentNumber,
+      installment_total: details.installmentTotal,
       external_id: externalId,
     });
   };
@@ -487,7 +553,8 @@ export function parseInvoicePdfText(text: string): ImportParseResult {
   let pending: { day: string; month: string; parts: string[] } | null = null;
 
   const finish = (day: string, month: string, rawDescription: string, match: RegExpMatchArray) => {
-    const description = rawDescription.replace(/\s+/g, " ").trim().slice(0, 120) || "Lançamento importado";
+    const details = splitDescriptionDetails(rawDescription.replace(/\s+/g, " ").trim());
+    const description = details.description.slice(0, 120) || "Lançamento importado";
     if (PDF_SKIP_DESC_RE.test(description)) {
       ignored += 1;
       return;
@@ -507,8 +574,17 @@ export function parseInvoicePdfText(text: string): ImportParseResult {
     }
     const cents = Math.round(Math.abs(amount) * 100);
     const type = match[2].toUpperCase() === "C" ? "income" : "expense";
-    const externalId = `pdf:${invoiceDueDate ?? `${refYear}-${String(refMonth).padStart(2, "0")}`}:${date}:${type}:${cents}:${description.toLowerCase()}`;
-    transactions.push({ date, amount_cents: cents, type, description, external_id: externalId });
+    const externalId = `pdf:${invoiceDueDate ?? `${refYear}-${String(refMonth).padStart(2, "0")}`}:${date}:${type}:${cents}:${description.toLowerCase()}${details.city ? `:${details.city.toLowerCase()}` : ""}`;
+    transactions.push({
+      date,
+      amount_cents: cents,
+      type,
+      description,
+      city: details.city,
+      installment_number: details.installmentNumber,
+      installment_total: details.installmentTotal,
+      external_id: externalId,
+    });
   };
 
   for (const line of lines) {
@@ -542,11 +618,16 @@ export function parseInvoicePdfText(text: string): ImportParseResult {
       "Nenhum lançamento reconhecido na fatura em PDF. Verifique se o arquivo é uma fatura de cartão de crédito com o demonstrativo de despesas.",
     );
   }
+  const itemsTotalCents = transactions.reduce(
+    (sum, tx) => sum + (tx.type === "income" ? -tx.amount_cents : tx.amount_cents),
+    0,
+  );
   return {
     format: "pdf",
     transactions: makeExternalIdsUnique(transactions),
     ignoredLines: ignored,
     invoiceDueDate,
     invoiceTotalCents,
+    itemsTotalCents,
   };
 }

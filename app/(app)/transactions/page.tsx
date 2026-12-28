@@ -1,6 +1,6 @@
 import { TransactionsView } from "@/components/transactions/TransactionsView";
 import { requireUser } from "@/lib/auth";
-import { getAccounts, getCategories, getTransactions } from "@/lib/data";
+import { getAccounts, getCategories, getCategoryHistory, getTransactions } from "@/lib/data";
 import { currentMonth, isValidMonth } from "@/lib/format";
 import type { TxType } from "@/lib/types";
 
@@ -23,9 +23,10 @@ export default async function TransactionsPage({
   const typeParam = first("type");
   const type: TxType | "" =
     typeParam === "income" || typeParam === "expense" || typeParam === "transfer" ? typeParam : "";
-  const [accounts, categories] = await Promise.all([
+  const [accounts, categories, categoryHistory] = await Promise.all([
     getAccounts(user.id),
     getCategories(user.id),
+    getCategoryHistory(user.id),
   ]);
   const accountId = first("account") ?? "";
   const categoryId = first("category") ?? "";
@@ -49,6 +50,7 @@ export default async function TransactionsPage({
       transactions={transactions}
       accounts={accounts}
       categories={categories}
+      categoryHistory={categoryHistory}
       openNew={first("new") === "1"}
     />
   );

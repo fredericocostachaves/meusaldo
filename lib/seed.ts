@@ -6,6 +6,7 @@ export const DEFAULT_CATEGORIES: { name: string; kind: "income" | "expense"; col
   { name: "Investimentos", kind: "income", color: "#14b8a6" },
   { name: "Outras receitas", kind: "income", color: "#84cc16" },
   { name: "Alimentação", kind: "expense", color: "#f97316" },
+  { name: "Mercado", kind: "expense", color: "#eab308" },
   { name: "Moradia", kind: "expense", color: "#6366f1" },
   { name: "Transporte", kind: "expense", color: "#0ea5e9" },
   { name: "Saúde", kind: "expense", color: "#ef4444" },

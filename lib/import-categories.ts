@@ -27,6 +27,13 @@ const KEYWORDS_BY_CATEGORY: Record<string, string[]> = {
     "hortifruti",
     "feira",
     "refeicao",
+    "outback",
+    "mcdonalds",
+    "burguer",
+    "pizza",
+    "cafe",
+    "confeitaria",
+    "cookies",
   ],
   transporte: [
     "uber",
@@ -52,8 +59,23 @@ const KEYWORDS_BY_CATEGORY: Record<string, string[]> = {
     "hospital",
     "plano de saude",
     "dentista",
+    "academia",
+    "fitness",
+    "crossfit",
+    "pilates",
+    "musculacao",
   ],
-  educacao: ["escola", "colegio", "faculdade", "universidade", "curso", "mensalidade", "livro"],
+  educacao: [
+    "escola",
+    "colegio",
+    "faculdade",
+    "universidade",
+    "curso",
+    "mensalidade",
+    "livro",
+    "instituto",
+  ],
+  assinaturas: ["netflix", "spotify", "streaming", "assinatura", "prime video", "disney", "hbo"],
   lazer: [
     "netflix",
     "spotify",
@@ -84,9 +106,10 @@ const ALIASES: Record<string, string[]> = {
   transporte: ["transporte", "veiculo", "carro"],
   saude: ["saude", "medico", "farmacia"],
   educacao: ["educacao", "estudo", "estudos"],
-  lazer: ["lazer", "entretenimento", "assinaturas"],
+  lazer: ["lazer", "entretenimento"],
   contas: ["contas", "casa", "utilidades", "moradia"],
-  moradia: ["moradia", "casa", "habitacao"],
+  moradia: ["moradia", "habitacao"],
+  assinaturas: ["assinaturas", "assinatura"],
   compras: ["compras", "vestuario"],
   investimento: ["investimento", "investimentos"],
   transferencia: ["transferencia", "transferencias"],
@@ -107,8 +130,9 @@ function keywordsForCategory(categoryNormalized: string): string[] {
 
 function hasKeyword(desc: string, keyword: string): boolean {
   if (!keyword) return false;
-  if (/^\d+$/.test(keyword)) {
-    return new RegExp(`(^|\\s)${keyword}(\\s|$)`).test(desc);
+  if (/^\d+$/.test(keyword) || keyword.length <= 3) {
+    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(^|\\s)${escaped}(\\s|$)`).test(desc);
   }
   return desc.includes(keyword);
 }
