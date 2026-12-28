@@ -1,6 +1,7 @@
 import { TransactionsView } from "@/components/transactions/TransactionsView";
 import { requireUser } from "@/lib/auth";
 import {
+  ensureBreakdownInstallments,
   ensureRecurringOccurrences,
   getAccounts,
   getCategories,
@@ -21,6 +22,7 @@ export default async function TransactionsPage({
 }) {
   const user = await requireUser();
   await ensureRecurringOccurrences(user.id);
+  await ensureBreakdownInstallments(user.id);
   const sp = await searchParams;
   const first = (key: string) => {
     const value = sp[key];

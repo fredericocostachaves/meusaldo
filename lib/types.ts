@@ -85,6 +85,10 @@ export type TransactionBreakdownItem = {
   frequency: BreakdownFrequency;
   category_id: string | null;
   category_name: string | null;
+  installment_parent_id: string | null;
+  installment_number: number | null;
+  installment_total: number | null;
+  installment_end_date: string | null;
 };
 
 export type Budget = {

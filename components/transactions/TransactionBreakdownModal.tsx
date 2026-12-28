@@ -7,7 +7,7 @@ import {
   saveBreakdownItemAction,
 } from "@/app/finance-actions";
 import { DeleteButton, FormError, Modal, SubmitButton } from "@/components/ui";
-import { formatBRL } from "@/lib/format";
+import { formatBRL, formatDateBR } from "@/lib/format";
 import type {
   ActionState,
   BreakdownKind,
@@ -35,6 +35,8 @@ export function TransactionBreakdownModal({
   const [state, formAction] = useActionState(saveBreakdownItemAction, initial);
   const [kind, setKind] = useState<BreakdownKind>("deduction");
   const [frequency, setFrequency] = useState<"monthly" | "annual">("monthly");
+  const [isInstallment, setIsInstallment] = useState(false);
+  const [endDate, setEndDate] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
@@ -48,6 +50,8 @@ export function TransactionBreakdownModal({
       setAmount("");
       setCategoryId("");
       setFrequency("monthly");
+      setIsInstallment(false);
+      setEndDate("");
     }
   }, [state, router]);
 
@@ -59,6 +63,8 @@ export function TransactionBreakdownModal({
       setCategoryId("");
       setKind("deduction");
       setFrequency("monthly");
+      setIsInstallment(false);
+      setEndDate("");
     }
   }, [open]);
 
@@ -84,6 +90,8 @@ export function TransactionBreakdownModal({
         ? Math.round((deductionsTotal / (tx.amount_cents + deductionsTotal)) * 100)
         : 0;
   const expenseCategories = categories.filter((c) => c.kind === "expense");
+  const editingItem = items.find((item) => item.id === editingId) ?? null;
+  const editingChild = Boolean(editingItem?.installment_parent_id);
 
   function startEdit(item: TransactionBreakdownItem) {
     setEditingId(item.id);
@@ -92,6 +100,10 @@ export function TransactionBreakdownModal({
     setAmount((item.amount_cents / 100).toFixed(2).replace(".", ","));
     setCategoryId(item.category_id ?? "");
     setFrequency(item.frequency);
+    setIsInstallment(
+      item.installment_number != null && item.installment_parent_id == null,
+    );
+    setEndDate(item.installment_end_date ?? "");
   }
 
   function resetForm() {
@@ -101,6 +113,23 @@ export function TransactionBreakdownModal({
     setCategoryId("");
     setKind("deduction");
     setFrequency("monthly");
+    setIsInstallment(false);
+    setEndDate("");
+  }
+
+  function renderInstallmentBadge(item: TransactionBreakdownItem) {
+    if (item.installment_number == null || item.installment_total == null) return null;
+    const endLabel = item.installment_end_date
+      ? ` até ${formatDateBR(item.installment_end_date)}`
+      : "";
+    return (
+      <span
+        title={`Item parcelado — parcela ${item.installment_number} de ${item.installment_total}${endLabel}`}
+        className="ml-1.5 inline-flex rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700"
+      >
+        Parcelada {item.installment_number}/{item.installment_total}
+      </span>
+    );
   }
 
   return (
@@ -188,6 +217,7 @@ export function TransactionBreakdownModal({
                             Anual
                           </span>
                         )}
+                        {renderInstallmentBadge(item)}
                       </span>
                       <span className="shrink-0 font-semibold text-emerald-700">+{formatBRL(item.amount_cents)}</span>
                       <div className="flex shrink-0 items-center gap-1.5">
@@ -217,7 +247,13 @@ export function TransactionBreakdownModal({
                               Anual
                             </span>
                           )}
+                          {renderInstallmentBadge(item)}
                         </p>
+                        {item.installment_end_date && (
+                          <p className="text-xs text-slate-500">
+                            Parcelado até {formatDateBR(item.installment_end_date)}
+                          </p>
+                        )}
                         {item.category_name && (
                           <p className="text-xs text-slate-500">{item.category_name}</p>
                         )}
@@ -303,8 +339,9 @@ export function TransactionBreakdownModal({
               <select
                 id="breakdown-frequency"
                 value={frequency}
+                disabled={isInstallment}
                 onChange={(e) => setFrequency(e.target.value === "annual" ? "annual" : "monthly")}
-                className="input"
+                className="input disabled:cursor-not-allowed disabled:bg-slate-100"
               >
                 <option value="monthly">Mensal</option>
                 <option value="annual">Anual (ex.: férias)</option>
@@ -328,6 +365,49 @@ export function TransactionBreakdownModal({
               </div>
             )}
           </div>
+          {editingChild ? (
+            <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              Parcela {editingItem?.installment_number} de {editingItem?.installment_total} de um item parcelado.
+              Edite a 1ª parcela para alterar as demais parcelas.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={isInstallment}
+                  onChange={(e) => {
+                    setIsInstallment(e.target.checked);
+                    if (e.target.checked) {
+                      setFrequency("monthly");
+                    } else {
+                      setEndDate("");
+                    }
+                  }}
+                  className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-emerald-600"
+                />
+                Parcelar (gerar próximas parcelas)
+              </label>
+              {isInstallment && (
+                <div>
+                  <label className="label" htmlFor="breakdown-end-date">Data fim (última parcela)</label>
+                  <input
+                    id="breakdown-end-date"
+                    name="installment_end_date"
+                    type="date"
+                    required
+                    min={tx.date}
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    className="input"
+                  />
+                  <p className="mt-1 text-xs text-slate-500">
+                    As demais parcelas serão criadas automaticamente nas receitas dos meses seguintes.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
           <div className="flex justify-end gap-2">
             {editingId && (
               <button type="button" onClick={resetForm} className="btn-secondary text-sm">Cancelar edição</button>

@@ -11,7 +11,11 @@ import {
   isValidMonth,
   parseAmountToCents,
 } from "@/lib/format";
-import { createRecurringOccurrences, getCategories } from "@/lib/data";
+import {
+  createRecurringOccurrences,
+  getCategories,
+  syncBreakdownInstallments,
+} from "@/lib/data";
 import { FALLBACK_CATEGORY_NAMES, normalizeImportText } from "@/lib/import-categories";
 import { suggestCategoriesWithGemini } from "@/lib/gemini-categories";
 import {
@@ -217,19 +221,40 @@ export async function saveBreakdownItemAction(
   const description = text(formData, "description");
   const amount = parseAmountToCents(formData.get("amount"));
   const frequencyRaw = text(formData, "frequency");
-  const frequency = frequencyRaw === "annual" ? "annual" : "monthly";
+  const endDateRaw = text(formData, "installment_end_date");
   let categoryId = text(formData, "category_id");
 
   if (kind !== "earning" && kind !== "deduction") return fail("Tipo de item inválido.");
   if (!transactionId) return fail("Lançamento não informado.");
   if (description.length < 1 || description.length > 120) return fail("Informe uma descrição.");
   if (!Number.isFinite(amount) || amount <= 0) return fail("Informe um valor maior que zero.");
+  if (endDateRaw && !isValidISODate(endDateRaw)) return fail("Informe uma data fim válida.");
+  const isInstallment = endDateRaw !== "";
+  const frequency = isInstallment
+    ? "monthly"
+    : frequencyRaw === "annual"
+      ? "annual"
+      : "monthly";
 
   const txRows = await sql`
-    SELECT id FROM transactions
+    SELECT id, to_char(date, 'YYYY-MM-DD') AS date FROM transactions
     WHERE id = ${transactionId} AND user_id = ${user.id} AND type = 'income'
     LIMIT 1`;
   if (txRows.length === 0) return fail("Receita não encontrada.");
+  const txDate = String(txRows[0].date);
+
+  let installmentTotal: number | null = null;
+  let installmentEndDate: string | null = null;
+  if (isInstallment) {
+    if (endDateRaw < txDate) return fail("A data fim deve ser igual ou posterior à data do lançamento.");
+    const [fromYear, fromMonthNumber] = txDate.slice(0, 7).split("-").map(Number);
+    const [toYear, toMonthNumber] = endDateRaw.slice(0, 7).split("-").map(Number);
+    const total = (toYear - fromYear) * 12 + (toMonthNumber - fromMonthNumber) + 1;
+    if (total < 2) return fail("A data fim deve ser posterior ao mês do lançamento para gerar parcelas.");
+    if (total > 120) return fail("O parcelamento pode ter no máximo 120 parcelas.");
+    installmentTotal = total;
+    installmentEndDate = endDateRaw;
+  }
 
   if (kind === "deduction" && categoryId) {
     const categoryRows = await sql`
@@ -243,19 +268,49 @@ export async function saveBreakdownItemAction(
   const categoryValue = kind === "deduction" && categoryId ? categoryId : null;
 
   if (id) {
-    const rows = await sql`
-      UPDATE transaction_breakdown_items
-      SET kind = ${kind}, description = ${description}, amount_cents = ${amount},
-          frequency = ${frequency}, category_id = ${categoryValue}
+    const existingRows = await sql`
+      SELECT installment_parent_id FROM transaction_breakdown_items
       WHERE id = ${id} AND user_id = ${user.id} AND transaction_id = ${transactionId}
-      RETURNING id`;
-    if (rows.length === 0) return fail("Item não encontrado.");
+      LIMIT 1`;
+    if (existingRows.length === 0) return fail("Item não encontrado.");
+    const isChild = Boolean(existingRows[0].installment_parent_id);
+
+    if (isChild) {
+      // Parcelas futuras são geradas a partir da 1ª parcela; edição individual mantém o vínculo.
+      await sql`
+        UPDATE transaction_breakdown_items
+        SET kind = ${kind}, description = ${description}, amount_cents = ${amount},
+            frequency = ${frequency}, category_id = ${categoryValue}
+        WHERE id = ${id} AND user_id = ${user.id} AND transaction_id = ${transactionId}`;
+    } else {
+      await sql`
+        UPDATE transaction_breakdown_items
+        SET kind = ${kind}, description = ${description}, amount_cents = ${amount},
+            frequency = ${frequency}, category_id = ${categoryValue},
+            installment_number = ${isInstallment ? 1 : null},
+            installment_total = ${installmentTotal},
+            installment_end_date = ${installmentEndDate}::date
+        WHERE id = ${id} AND user_id = ${user.id} AND transaction_id = ${transactionId}
+        RETURNING id`;
+      await sql`
+        DELETE FROM transaction_breakdown_items
+        WHERE user_id = ${user.id} AND installment_parent_id = ${id}::uuid`;
+      if (isInstallment) {
+        await syncBreakdownInstallments(user.id, id);
+      }
+    }
   } else {
-    await sql`
+    const inserted = await sql`
       INSERT INTO transaction_breakdown_items
-        (user_id, transaction_id, kind, description, amount_cents, frequency, category_id)
+        (user_id, transaction_id, kind, description, amount_cents, frequency, category_id,
+         installment_number, installment_total, installment_end_date)
       VALUES (${user.id}, ${transactionId}, ${kind}, ${description}, ${amount},
-              ${frequency}, ${categoryValue})`;
+              ${frequency}, ${categoryValue},
+              ${isInstallment ? 1 : null}, ${installmentTotal}, ${installmentEndDate}::date)
+      RETURNING id`;
+    if (isInstallment) {
+      await syncBreakdownInstallments(user.id, String(inserted[0].id));
+    }
   }
   revalidatePath("/", "layout");
   return { ok: true };

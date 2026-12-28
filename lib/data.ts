@@ -268,7 +268,9 @@ export async function getTransactionBreakdownItems(
 ): Promise<TransactionBreakdownItem[]> {
   const rows = await sql`
     SELECT b.id, b.transaction_id, b.kind, b.description, b.amount_cents, b.frequency,
-      b.category_id, c.name AS category_name
+      b.category_id, c.name AS category_name, b.installment_parent_id,
+      b.installment_number, b.installment_total,
+      to_char(b.installment_end_date, 'YYYY-MM-DD') AS installment_end_date
     FROM transaction_breakdown_items b
     LEFT JOIN categories c ON c.id = b.category_id
     WHERE b.user_id = ${userId}
@@ -282,7 +284,126 @@ export async function getTransactionBreakdownItems(
     frequency: (r.frequency === "annual" ? "annual" : "monthly") as BreakdownFrequency,
     category_id: r.category_id ? String(r.category_id) : null,
     category_name: (r.category_name as string | null) ?? null,
+    installment_parent_id: r.installment_parent_id ? String(r.installment_parent_id) : null,
+    installment_number: r.installment_number == null ? null : Number(r.installment_number),
+    installment_total: r.installment_total == null ? null : Number(r.installment_total),
+    installment_end_date: (r.installment_end_date as string | null) ?? null,
   }));
+}
+
+function monthDiff(fromMonth: string, toMonth: string): number {
+  const [fromYear, fromMonthNumber] = fromMonth.split("-").map(Number);
+  const [toYear, toMonthNumber] = toMonth.split("-").map(Number);
+  return (toYear - fromYear) * 12 + (toMonthNumber - fromMonthNumber);
+}
+
+/**
+ * Gera as parcelas futuras de um item do detalhamento (ex.: empréstimo consignado),
+ * vinculando cada parcela à receita recorrente correspondente do mesmo mês.
+ */
+export async function syncBreakdownInstallments(
+  userId: string,
+  rootId: string,
+): Promise<void> {
+  const rootRows = await sql`
+    SELECT b.id, b.transaction_id, b.kind, b.description, b.amount_cents, b.frequency,
+      b.category_id, b.installment_total,
+      to_char(b.installment_end_date, 'YYYY-MM-DD') AS installment_end_date
+    FROM transaction_breakdown_items b
+    WHERE b.id = ${rootId} AND b.user_id = ${userId}
+      AND b.installment_parent_id IS NULL
+      AND b.installment_end_date IS NOT NULL
+    LIMIT 1`;
+  if (rootRows.length === 0) return;
+  const root = rootRows[0];
+  const endDate = String(root.installment_end_date);
+  const endMonth = endDate.slice(0, 7);
+  const anchorRows = await sql`
+    SELECT id, account_id, description, to_char(date, 'YYYY-MM-DD') AS date,
+      recurrence, recurrence_parent_id
+    FROM transactions
+    WHERE id = ${String(root.transaction_id)} AND user_id = ${userId} AND type = 'income'
+    LIMIT 1`;
+  if (anchorRows.length === 0) return;
+  const anchor = anchorRows[0];
+  const anchorDate = String(anchor.date);
+  const anchorMonth = anchorDate.slice(0, 7);
+  const total = monthDiff(anchorMonth, endMonth) + 1;
+  if (total < 1) return;
+
+  const seriesAnchorId = anchor.recurrence_parent_id
+    ? String(anchor.recurrence_parent_id)
+    : anchor.recurrence
+      ? String(anchor.id)
+      : null;
+
+  let targets: { id: string; date: string }[];
+  if (seriesAnchorId) {
+    const rows = await sql`
+      SELECT id, to_char(date, 'YYYY-MM-DD') AS date
+      FROM transactions
+      WHERE user_id = ${userId} AND type = 'income'
+        AND date > ${anchorDate}::date
+        AND to_char(date, 'YYYY-MM') <= ${endMonth}
+        AND (id = ${seriesAnchorId}::uuid OR recurrence_parent_id = ${seriesAnchorId}::uuid)
+      ORDER BY date ASC`;
+    targets = rows.map((r) => ({ id: String(r.id), date: String(r.date) }));
+  } else {
+    const rows = await sql`
+      SELECT DISTINCT ON (to_char(date, 'YYYY-MM'))
+        id, to_char(date, 'YYYY-MM-DD') AS date
+      FROM transactions
+      WHERE user_id = ${userId} AND type = 'income'
+        AND account_id = ${String(anchor.account_id)}::uuid
+        AND lower(description) = lower(${String(anchor.description)})
+        AND date > ${anchorDate}::date
+        AND to_char(date, 'YYYY-MM') <= ${endMonth}
+      ORDER BY to_char(date, 'YYYY-MM'), date ASC`;
+    targets = rows.map((r) => ({ id: String(r.id), date: String(r.date) }));
+  }
+
+  const occurrences = targets
+    .map((target) => ({
+      transaction_id: target.id,
+      installment_number: monthDiff(anchorMonth, target.date.slice(0, 7)) + 1,
+    }))
+    .filter((o) => o.installment_number >= 2 && o.installment_number <= total);
+  if (occurrences.length === 0) return;
+
+  const categoryId = root.category_id ? String(root.category_id) : null;
+  await sql.query(
+    `INSERT INTO transaction_breakdown_items
+       (user_id, transaction_id, kind, description, amount_cents, frequency, category_id,
+        installment_parent_id, installment_number, installment_total, installment_end_date)
+     SELECT $1, x.transaction_id::uuid, $2, $3, $4, $5, $6::uuid, $7::uuid,
+            x.installment_number, $8, $9::date
+     FROM jsonb_to_recordset($10::jsonb) AS x(transaction_id text, installment_number integer)
+     ON CONFLICT DO NOTHING`,
+    [
+      userId,
+      String(root.kind),
+      String(root.description),
+      Number(root.amount_cents),
+      String(root.frequency),
+      categoryId,
+      rootId,
+      total,
+      endDate,
+      JSON.stringify(occurrences),
+    ],
+  );
+}
+
+/** Garante que itens parcelados do detalhamento tenham as parcelas futuras já criadas. */
+export async function ensureBreakdownInstallments(userId: string): Promise<void> {
+  const roots = await sql`
+    SELECT id FROM transaction_breakdown_items
+    WHERE user_id = ${userId}
+      AND installment_parent_id IS NULL
+      AND installment_end_date IS NOT NULL`;
+  for (const root of roots) {
+    await syncBreakdownInstallments(userId, String(root.id));
+  }
 }
 
 const RECURRENCE_FUTURE_COUNT = 12;

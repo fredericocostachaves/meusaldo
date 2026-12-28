@@ -106,8 +106,19 @@ ALTER TABLE transaction_breakdown_items
   ADD COLUMN IF NOT EXISTS frequency text NOT NULL DEFAULT 'monthly'
   CHECK (frequency IN ('monthly', 'annual'));
 
+ALTER TABLE transaction_breakdown_items
+  ADD COLUMN IF NOT EXISTS installment_parent_id uuid REFERENCES transaction_breakdown_items(id) ON DELETE CASCADE;
+ALTER TABLE transaction_breakdown_items ADD COLUMN IF NOT EXISTS installment_number integer;
+ALTER TABLE transaction_breakdown_items ADD COLUMN IF NOT EXISTS installment_total integer;
+ALTER TABLE transaction_breakdown_items ADD COLUMN IF NOT EXISTS installment_end_date date;
+
 CREATE INDEX IF NOT EXISTS transaction_breakdown_items_tx_idx
   ON transaction_breakdown_items (transaction_id);
+CREATE INDEX IF NOT EXISTS transaction_breakdown_items_parent_idx
+  ON transaction_breakdown_items (installment_parent_id);
+CREATE UNIQUE INDEX IF NOT EXISTS transaction_breakdown_items_installment_idx
+  ON transaction_breakdown_items (installment_parent_id, transaction_id)
+  WHERE installment_parent_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS budgets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
