@@ -8,6 +8,7 @@ import { DeleteButton, Modal } from "@/components/ui";
 import { ImportModal } from "@/components/transactions/ImportModal";
 import { TransactionForm } from "@/components/transactions/TransactionForm";
 import { formatBRL, formatDateBR } from "@/lib/format";
+import { splitDescriptionDetails } from "@/lib/import-parse";
 import { RECURRENCE_LABELS } from "@/lib/types";
 import type { Account, Category, Transaction } from "@/lib/types";
 import type { CategoryHistory } from "@/lib/data";
@@ -150,6 +151,16 @@ export function TransactionsView({
               const isTransfer = tx.type === "transfer";
               const positive = tx.type === "income";
               const color = tx.category_color ?? (isTransfer ? "#64748b" : "#94a3b8");
+              const installment = tx.type === "expense" ? splitDescriptionDetails(tx.description) : null;
+              const hasInstallment = Boolean(
+                installment?.installmentNumber && installment?.installmentTotal,
+              );
+              const displayDescription = hasInstallment
+                ? tx.description
+                    .replace(/(?:^|\s)\d{1,2}\s+DE\s+\d{1,2}(?=\s|$)\s*/i, " ")
+                    .replace(/\s+/g, " ")
+                    .trim() || tx.description
+                : tx.description;
               return (
                 <li key={tx.id} className="flex flex-wrap items-center gap-3 px-4 py-3.5 transition hover:bg-slate-50/70 sm:px-5">
                   <span
@@ -159,8 +170,16 @@ export function TransactionsView({
                     {isTransfer ? "⇄" : positive ? "↑" : "↓"}
                   </span>
                   <div className="min-w-0 flex-1 basis-40">
-                    <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-slate-800">
-                      <span className="truncate">{tx.description}</span>
+                    <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm font-semibold text-slate-800">
+                      <span className="truncate">{displayDescription}</span>
+                      {hasInstallment && installment?.installmentNumber && installment.installmentTotal && (
+                        <span
+                          title={`Compra parcelada — parcela ${installment.installmentNumber} de ${installment.installmentTotal}`}
+                          className="inline-flex shrink-0 items-center rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700"
+                        >
+                          Parcelada {installment.installmentNumber}/{installment.installmentTotal}
+                        </span>
+                      )}
                       {tx.recurrence && (
                         <span
                           title={`Receita/despesa recorrente (${RECURRENCE_LABELS[tx.recurrence].toLowerCase()})`}
