@@ -5,6 +5,7 @@ import { saveTransactionAction } from "@/app/finance-actions";
 import { FormError, SubmitButton } from "@/components/ui";
 import { formatCentsPlain, todayISO } from "@/lib/format";
 import { fallbackCategoryId } from "@/lib/import-categories";
+import { RECURRENCE_LABELS } from "@/lib/types";
 import type { Account, ActionState, Category, Transaction, TxType } from "@/lib/types";
 
 const initial: ActionState = {};
@@ -29,6 +30,7 @@ export function TransactionForm({
 }) {
   const [state, formAction] = useActionState(saveTransactionAction, initial);
   const [type, setType] = useState<TxType>(tx?.type ?? "expense");
+  const [recurrence, setRecurrence] = useState(tx?.recurrence ?? "");
 
   useEffect(() => {
     if (state.ok) onDone();
@@ -148,6 +150,27 @@ export function TransactionForm({
           </div>
         )}
       </div>
+
+      {type !== "transfer" && (
+        <div>
+          <label className="label" htmlFor="tx-recurrence">Recorrência</label>
+          <select
+            id="tx-recurrence"
+            name="recurrence"
+            value={recurrence}
+            onChange={(e) => setRecurrence(e.target.value)}
+            className="input"
+          >
+            <option value="">Não recorrente</option>
+            {(Object.entries(RECURRENCE_LABELS) as [string, string][]).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-slate-500">
+            Marque quando esta receita ou despesa se repete periodicamente.
+          </p>
+        </div>
+      )}
 
       <div>
         <label className="label" htmlFor="tx-notes">Observações (opcional)</label>

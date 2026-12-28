@@ -8,6 +8,7 @@ import { DeleteButton, Modal } from "@/components/ui";
 import { ImportModal } from "@/components/transactions/ImportModal";
 import { TransactionForm } from "@/components/transactions/TransactionForm";
 import { formatBRL, formatDateBR } from "@/lib/format";
+import { RECURRENCE_LABELS } from "@/lib/types";
 import type { Account, Category, Transaction } from "@/lib/types";
 import type { CategoryHistory } from "@/lib/data";
 
@@ -158,7 +159,17 @@ export function TransactionsView({
                     {isTransfer ? "⇄" : positive ? "↑" : "↓"}
                   </span>
                   <div className="min-w-0 flex-1 basis-40">
-                    <p className="truncate text-sm font-semibold text-slate-800">{tx.description}</p>
+                    <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-slate-800">
+                      <span className="truncate">{tx.description}</span>
+                      {tx.recurrence && (
+                        <span
+                          title={`Receita/despesa recorrente (${RECURRENCE_LABELS[tx.recurrence].toLowerCase()})`}
+                          className="inline-flex shrink-0 items-center gap-1 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700"
+                        >
+                          ↻ {RECURRENCE_LABELS[tx.recurrence]}
+                        </span>
+                      )}
+                    </p>
                     <p className="truncate text-xs text-slate-500">
                       {tx.account_name}
                       {isTransfer

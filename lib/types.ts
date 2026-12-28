@@ -2,6 +2,31 @@ export type TxType = "income" | "expense" | "transfer";
 export type CategoryKind = "income" | "expense";
 export type AccountType = "checking" | "savings" | "cash" | "credit" | "investment";
 
+export type RecurrenceFrequency =
+  | "daily"
+  | "weekly"
+  | "biweekly"
+  | "monthly"
+  | "bimonthly"
+  | "quarterly"
+  | "semiannual"
+  | "yearly";
+
+export const RECURRENCE_LABELS: Record<RecurrenceFrequency, string> = {
+  daily: "Diária",
+  weekly: "Semanal",
+  biweekly: "Quinzenal",
+  monthly: "Mensal",
+  bimonthly: "Bimestral",
+  quarterly: "Trimestral",
+  semiannual: "Semestral",
+  yearly: "Anual",
+};
+
+export const RECURRENCE_FREQUENCIES = Object.keys(
+  RECURRENCE_LABELS,
+) as RecurrenceFrequency[];
+
 export type User = {
   id: string;
   name: string;
@@ -44,6 +69,7 @@ export type Transaction = {
   category_color: string | null;
   transfer_account_id: string | null;
   transfer_account_name: string | null;
+  recurrence: RecurrenceFrequency | null;
 };
 
 export type Budget = {

@@ -14,10 +14,12 @@ import {
   type PdfImportResultState,
 } from "@/lib/import-parse";
 import { extractPdfInvoice, PdfImportError } from "@/lib/pdf-import";
+import { RECURRENCE_FREQUENCIES } from "@/lib/types";
 import type {
   ActionState,
   CategorySuggestion,
   ImportActionState,
+  RecurrenceFrequency,
   SuggestCategoriesState,
 } from "@/lib/types";
 
@@ -106,6 +108,8 @@ export async function saveTransactionAction(
   let categoryId = text(formData, "category_id");
   let transferAccountId = text(formData, "transfer_account_id");
   const notes = text(formData, "notes") || null;
+  const recurrenceRaw = text(formData, "recurrence");
+  let recurrence: RecurrenceFrequency | null = null;
 
   if (!["income", "expense", "transfer"].includes(type)) return fail("Tipo de lançamento inválido.");
   if (!Number.isFinite(amount) || amount <= 0) return fail("Informe um valor maior que zero.");
@@ -120,6 +124,12 @@ export async function saveTransactionAction(
     categoryId = "";
   } else {
     transferAccountId = "";
+    if (!RECURRENCE_FREQUENCIES.includes(recurrenceRaw as RecurrenceFrequency)) {
+      if (recurrenceRaw) return fail("Recorrência inválida.");
+      recurrence = null;
+    } else {
+      recurrence = recurrenceRaw as RecurrenceFrequency;
+    }
     if (categoryId) {
       const rows = await sql`
         SELECT id FROM categories
@@ -138,16 +148,16 @@ export async function saveTransactionAction(
       UPDATE transactions
       SET type = ${type}, amount_cents = ${amount}, description = ${description},
           date = ${date}::date, account_id = ${accountId}, category_id = ${categoryValue},
-          transfer_account_id = ${transferValue}, notes = ${notes}
+          transfer_account_id = ${transferValue}, notes = ${notes}, recurrence = ${recurrence}
       WHERE id = ${id} AND user_id = ${user.id}
       RETURNING id`;
     if (rows.length === 0) return fail("Lançamento não encontrado.");
   } else {
     await sql`
       INSERT INTO transactions
-        (user_id, type, amount_cents, description, date, account_id, category_id, transfer_account_id, notes)
+        (user_id, type, amount_cents, description, date, account_id, category_id, transfer_account_id, notes, recurrence)
       VALUES (${user.id}, ${type}, ${amount}, ${description}, ${date}::date,
-              ${accountId}, ${categoryValue}, ${transferValue}, ${notes})`;
+              ${accountId}, ${categoryValue}, ${transferValue}, ${notes}, ${recurrence})`;
   }
   revalidatePath("/", "layout");
   return { ok: true };

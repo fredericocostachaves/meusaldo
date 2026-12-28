@@ -123,7 +123,7 @@ export async function getTransactions(
     SELECT t.id, t.type, t.amount_cents, t.description, to_char(t.date, 'YYYY-MM-DD') AS date,
       t.notes, t.account_id, a.name AS account_name,
       t.category_id, c.name AS category_name, c.color AS category_color,
-      t.transfer_account_id, ta.name AS transfer_account_name
+      t.transfer_account_id, ta.name AS transfer_account_name, t.recurrence
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id
     LEFT JOIN categories c ON c.id = t.category_id
@@ -145,6 +145,7 @@ export async function getTransactions(
     category_color: (r.category_color as string | null) ?? null,
     transfer_account_id: r.transfer_account_id ? String(r.transfer_account_id) : null,
     transfer_account_name: (r.transfer_account_name as string | null) ?? null,
+    recurrence: (r.recurrence as Transaction["recurrence"]) ?? null,
   }));
 }
 
