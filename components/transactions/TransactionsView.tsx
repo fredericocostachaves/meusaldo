@@ -19,7 +19,18 @@ export type TransactionFiltersUI = {
   account?: string;
   category?: string;
   q?: string;
+  sort?: string;
+  dir?: string;
 };
+
+const SORT_OPTIONS: { value: string; label: string; defaultDir: "asc" | "desc" }[] = [
+  { value: "date", label: "Data", defaultDir: "desc" },
+  { value: "amount", label: "Valor", defaultDir: "desc" },
+  { value: "description", label: "Descrição", defaultDir: "asc" },
+  { value: "category", label: "Categoria", defaultDir: "asc" },
+  { value: "account", label: "Conta", defaultDir: "asc" },
+  { value: "type", label: "Tipo", defaultDir: "asc" },
+];
 
 export function TransactionsView({
   month,
@@ -59,6 +70,19 @@ export function TransactionsView({
 
   const income = transactions.filter((t) => t.type === "income").reduce((s, t) => s + t.amount_cents, 0);
   const expense = transactions.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount_cents, 0);
+  const activeSort = filters.sort ?? "date";
+  const activeDir = filters.dir === "asc" ? "asc" : "desc";
+
+  function changeSort(value: string, defaultDir: "asc" | "desc") {
+    if (activeSort === value) {
+      pushFilters({
+        sort: value,
+        dir: activeDir === "asc" ? "desc" : "asc",
+      });
+    } else {
+      pushFilters({ sort: value, dir: defaultDir });
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -131,6 +155,35 @@ export function TransactionsView({
           <span className="font-semibold text-emerald-600">Receitas: {formatBRL(income)}</span>
           <span className="font-semibold text-rose-600">Despesas: {formatBRL(expense)}</span>
           <span className="font-semibold text-slate-700">Resultado: {formatBRL(income - expense)}</span>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
+          <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Ordenar por</span>
+          {SORT_OPTIONS.map((option) => {
+            const active = activeSort === option.value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => changeSort(option.value, option.defaultDir)}
+                aria-pressed={active}
+                title={
+                  active
+                    ? `Inverter ordem de ${option.label}`
+                    : `Ordenar por ${option.label}`
+                }
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                  active
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-emerald-200 hover:text-emerald-700"
+                }`}
+              >
+                {option.label}
+                {active && (
+                  <span aria-hidden="true">{activeDir === "asc" ? "↑" : "↓"}</span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 

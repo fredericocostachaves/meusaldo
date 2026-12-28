@@ -9,6 +9,7 @@ import {
 } from "@/lib/data";
 import { currentMonth, isValidMonth } from "@/lib/format";
 import type { TxType } from "@/lib/types";
+import type { TransactionSort, TransactionSortDir } from "@/lib/data";
 
 export const metadata = { title: "Lançamentos" };
 
@@ -38,6 +39,16 @@ export default async function TransactionsPage({
   const accountId = first("account") ?? "";
   const categoryId = first("category") ?? "";
   const q = (first("q") ?? "").trim();
+  const sortParam = first("sort");
+  const sort: TransactionSort =
+    sortParam === "description" ||
+    sortParam === "category" ||
+    sortParam === "account" ||
+    sortParam === "amount" ||
+    sortParam === "type"
+      ? sortParam
+      : "date";
+  const dir: TransactionSortDir = first("dir") === "asc" ? "asc" : "desc";
 
   const validAccount = accounts.some((a) => a.id === accountId) ? accountId : "";
   const validCategory =
@@ -53,12 +64,14 @@ export default async function TransactionsPage({
     accountId: validAccount || undefined,
     categoryId: validCategory || undefined,
     q: q || undefined,
+    sort,
+    dir,
   });
 
   return (
     <TransactionsView
       month={month}
-      filters={{ month, type, account: validAccount, category: validCategory, q }}
+      filters={{ month, type, account: validAccount, category: validCategory, q, sort, dir }}
       transactions={transactions}
       accounts={accounts}
       categories={categories}

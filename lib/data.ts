@@ -156,6 +156,16 @@ export async function getCategoryHistory(userId: string): Promise<CategoryHistor
   return history;
 }
 
+export type TransactionSort =
+  | "date"
+  | "description"
+  | "category"
+  | "account"
+  | "amount"
+  | "type";
+
+export type TransactionSortDir = "asc" | "desc";
+
 export type TransactionFilters = {
   month?: string;
   type?: TxType | "";
@@ -164,6 +174,8 @@ export type TransactionFilters = {
   q?: string;
   fromDate?: string;
   toDate?: string;
+  sort?: TransactionSort;
+  dir?: TransactionSortDir;
   limit?: number;
 };
 
@@ -208,6 +220,16 @@ export async function getTransactions(
     params.push(filters.limit);
     limitSql = ` LIMIT $${params.length}`;
   }
+  const sortExpressions: Record<TransactionSort, string> = {
+    date: "t.date",
+    description: "lower(t.description)",
+    category: "lower(COALESCE(c.name, ''))",
+    account: "lower(a.name)",
+    amount: "t.amount_cents",
+    type: "t.type",
+  };
+  const sortExpr = sortExpressions[filters.sort ?? "date"];
+  const sortDir = filters.dir === "asc" ? "ASC" : "DESC";
   const text = `
     SELECT t.id, t.type, t.amount_cents, t.description, to_char(t.date, 'YYYY-MM-DD') AS date,
       t.notes, t.account_id, a.name AS account_name,
@@ -218,7 +240,7 @@ export async function getTransactions(
     LEFT JOIN categories c ON c.id = t.category_id
     LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
     WHERE ${where.join(" AND ")}
-    ORDER BY t.date DESC, t.created_at DESC${limitSql}`;
+    ORDER BY ${sortExpr} ${sortDir}, t.date DESC, t.created_at DESC${limitSql}`;
   const rows = await sql.query(text, params);
   return rows.map((r) => ({
     id: String(r.id),
