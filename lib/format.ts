@@ -9,8 +9,13 @@ export function formatBRL(cents: number): string {
   return BRL.format((cents || 0) / 100);
 }
 
+const PLAIN = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 export function formatCentsPlain(cents: number): string {
-  return ((cents || 0) / 100).toFixed(2).replace(".", ",");
+  return PLAIN.format((cents || 0) / 100);
 }
 
 /** Converte um valor digitado em reais ("1.234,56" ou "1234.56") para centavos. */

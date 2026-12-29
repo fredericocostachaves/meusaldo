@@ -7,7 +7,7 @@ import {
   saveBreakdownItemAction,
 } from "@/app/finance-actions";
 import { DeleteButton, FormError, Modal, SubmitButton } from "@/components/ui";
-import { addMonthsToDate, formatBRL, formatDateBR } from "@/lib/format";
+import { addMonthsToDate, formatBRL, formatCentsPlain, formatDateBR } from "@/lib/format";
 import { parseBreakdownInstallment } from "@/lib/import-parse";
 import type {
   ActionState,
@@ -96,7 +96,7 @@ export function TransactionBreakdownModal({
     setEditingId(item.id);
     setKind(item.kind);
     setDescription(item.description);
-    setAmount((item.amount_cents / 100).toFixed(2).replace(".", ","));
+    setAmount(formatCentsPlain(item.amount_cents));
     setCategoryId(item.category_id ?? "");
     setFrequency(item.frequency);
   }
