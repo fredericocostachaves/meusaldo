@@ -115,7 +115,14 @@ export function TransactionsView({
           <select
             aria-label="Tipo"
             value={filters.type ?? ""}
-            onChange={(e) => pushFilters({ type: e.target.value })}
+            onChange={(e) =>
+              pushFilters({
+                type: e.target.value,
+                account: "",
+                category: "",
+                q: "",
+              })
+            }
             className="input"
           >
             <option value="">Todos os tipos</option>
@@ -172,7 +179,13 @@ export function TransactionsView({
             }}
             className="flex gap-2"
           >
-            <input name="q" defaultValue={filters.q ?? ""} placeholder="Buscar descrição..." className="input" />
+            <input
+              key={filters.q ?? ""}
+              name="q"
+              defaultValue={filters.q ?? ""}
+              placeholder="Buscar descrição..."
+              className="input"
+            />
             <button type="submit" className="btn-secondary px-3" aria-label="Buscar">🔍</button>
           </form>
         </div>
