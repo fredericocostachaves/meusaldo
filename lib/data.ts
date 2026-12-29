@@ -238,7 +238,8 @@ export async function getTransactions(
     SELECT t.id, t.type, t.amount_cents, t.description, to_char(t.date, 'YYYY-MM-DD') AS date,
       t.notes, t.account_id, a.name AS account_name,
       t.category_id, c.name AS category_name, c.color AS category_color,
-      t.transfer_account_id, ta.name AS transfer_account_name, t.recurrence
+      t.transfer_account_id, ta.name AS transfer_account_name, t.recurrence,
+      t.recurrence_parent_id
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id
     LEFT JOIN categories c ON c.id = t.category_id
@@ -261,6 +262,7 @@ export async function getTransactions(
     transfer_account_id: r.transfer_account_id ? String(r.transfer_account_id) : null,
     transfer_account_name: (r.transfer_account_name as string | null) ?? null,
     recurrence: (r.recurrence as Transaction["recurrence"]) ?? null,
+    recurrence_parent_id: r.recurrence_parent_id ? String(r.recurrence_parent_id) : null,
   }));
 }
 
@@ -472,22 +474,24 @@ export async function createRecurringOccurrences(
     recurrence: RecurrenceFrequency;
   },
 ): Promise<void> {
-  const occurrences: RecurringOccurrenceInput[] = Array.from(
-    { length: RECURRENCE_FUTURE_COUNT },
-    (_, index) => {
-      const step = index + 1;
-      return {
-        type: base.type,
-        amount_cents: base.amountCents,
-        description: base.description,
-        date: recurrenceStepDate(base.date, base.recurrence, step),
-        category_id: base.categoryId,
-        notes: base.notes,
-        recurrence: base.recurrence,
-        external_id: `rec:${parentId}:${step}`,
-      };
-    },
-  );
+  const skipRows = await sql`
+    SELECT step FROM transaction_recurrence_skips
+    WHERE user_id = ${userId} AND parent_id = ${parentId}::uuid`;
+  const skipped = new Set(skipRows.map((r) => Number(r.step)));
+  const occurrences: RecurringOccurrenceInput[] = [];
+  for (let step = 1; step <= RECURRENCE_FUTURE_COUNT; step++) {
+    if (skipped.has(step)) continue;
+    occurrences.push({
+      type: base.type,
+      amount_cents: base.amountCents,
+      description: base.description,
+      date: recurrenceStepDate(base.date, base.recurrence, step),
+      category_id: base.categoryId,
+      notes: base.notes,
+      recurrence: base.recurrence,
+      external_id: `rec:${parentId}:${step}`,
+    });
+  }
   await insertRecurringOccurrences(userId, base.accountId, parentId, occurrences);
 }
 
@@ -579,6 +583,20 @@ export async function ensureRecurringOccurrences(userId: string): Promise<void> 
     }
   }
 
+  const skipRows = await sql`
+    SELECT parent_id, step FROM transaction_recurrence_skips
+    WHERE user_id = ${userId}`;
+  const skippedByParent = new Map<string, Set<number>>();
+  for (const row of skipRows) {
+    const parentId = String(row.parent_id);
+    let set = skippedByParent.get(parentId);
+    if (!set) {
+      set = new Set<number>();
+      skippedByParent.set(parentId, set);
+    }
+    set.add(Number(row.step));
+  }
+
   const today = todayISO();
   const horizon = addMonthsToDate(today, RECURRENCE_HORIZON_MONTHS);
 
@@ -596,6 +614,7 @@ export async function ensureRecurringOccurrences(userId: string): Promise<void> 
       scanned += 1;
       const date = recurrenceStepDate(baseDate, recurrence, step);
       if (date > horizon) break;
+      if (skippedByParent.get(anchorId)?.has(step)) continue;
       if (date < today) continue;
       missing.push({
         type: String(anchor.type),

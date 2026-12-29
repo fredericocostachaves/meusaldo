@@ -2,7 +2,10 @@
 
 import { useCallback, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { deleteTransactionAction } from "@/app/finance-actions";
+import {
+  deleteTransactionAction,
+  skipRecurringOccurrenceAction,
+} from "@/app/finance-actions";
 import { MonthPicker } from "@/components/MonthPicker";
 import { DeleteButton, Modal } from "@/components/ui";
 import { ImportModal } from "@/components/transactions/ImportModal";
@@ -285,6 +288,29 @@ export function TransactionsView({
                       >
                         Detalhar
                       </button>
+                    )}
+                    {tx.recurrence && tx.recurrence_parent_id && (
+                      <form
+                        action={skipRecurringOccurrenceAction}
+                        onSubmit={(event) => {
+                          if (
+                            !window.confirm(
+                              `Pular a ocorrência de "${tx.description}" em ${formatDateBR(tx.date)}? Ela não será contabilizada neste mês e a série continuará nos meses seguintes.`,
+                            )
+                          ) {
+                            event.preventDefault();
+                          }
+                        }}
+                      >
+                        <input type="hidden" name="id" value={tx.id} />
+                        <button
+                          type="submit"
+                          className="btn-secondary btn-sm"
+                          title="Pular esta ocorrência da série recorrente (ex.: mês sem cobrança)"
+                        >
+                          Pular mês
+                        </button>
+                      </form>
                     )}
                     <button
                       type="button"

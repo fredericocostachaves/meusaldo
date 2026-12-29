@@ -77,6 +77,15 @@ CREATE INDEX IF NOT EXISTS transactions_user_category_idx ON transactions (user_
 CREATE UNIQUE INDEX IF NOT EXISTS transactions_import_dedupe_idx
   ON transactions (user_id, account_id, external_id) WHERE external_id IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS transaction_recurrence_skips (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  parent_id uuid NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  step integer NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (parent_id, step)
+);
+
 CREATE TABLE IF NOT EXISTS credit_card_invoices (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -713,6 +713,29 @@ export async function suggestCategoriesAction(
   }
 }
 
+export async function skipRecurringOccurrenceAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const id = text(formData, "id");
+  const rows = await sql`
+    SELECT id, recurrence_parent_id, external_id
+    FROM transactions
+    WHERE id = ${id} AND user_id = ${user.id}
+    LIMIT 1`;
+  if (rows.length === 0) return;
+  const parentId = rows[0].recurrence_parent_id
+    ? String(rows[0].recurrence_parent_id)
+    : null;
+  const stepMatch = String(rows[0].external_id ?? "").match(/:(\d+)$/);
+  if (parentId && stepMatch) {
+    await sql`
+      INSERT INTO transaction_recurrence_skips (user_id, parent_id, step)
+      VALUES (${user.id}, ${parentId}::uuid, ${Number(stepMatch[1])})
+      ON CONFLICT (parent_id, step) DO NOTHING`;
+  }
+  await sql`DELETE FROM transactions WHERE id = ${id} AND user_id = ${user.id}`;
+  revalidatePath("/", "layout");
+}
+
 export async function deleteTransactionAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   const id = text(formData, "id");

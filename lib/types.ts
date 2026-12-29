@@ -71,6 +71,7 @@ export type Transaction = {
   transfer_account_id: string | null;
   transfer_account_name: string | null;
   recurrence: RecurrenceFrequency | null;
+  recurrence_parent_id: string | null;
 };
 
 export type BreakdownKind = "earning" | "deduction";
