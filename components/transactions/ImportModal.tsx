@@ -56,6 +56,12 @@ export function ImportModal({
   const activeAccounts = accounts.filter((a) => !a.archived);
   const expenseCategories = categories.filter((c) => c.kind === "expense");
   const incomeCategories = categories.filter((c) => c.kind === "income");
+  const categoryColorOf = (id: string | null | undefined) =>
+    categories.find((c) => c.id === id)?.color ?? null;
+  const selectColorStyle = (id: string | null | undefined) => {
+    const color = categoryColorOf(id);
+    return color ? { borderColor: color, backgroundColor: `${color}14` } : undefined;
+  };
   const [accountId, setAccountId] = useState(
     defaultAccountId || activeAccounts[0]?.id || accounts[0]?.id || "",
   );
@@ -388,31 +394,47 @@ export function ImportModal({
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="import-category-expense">Categoria padrão das despesas</label>
-              <select
-                id="import-category-expense"
-                value={expenseCategoryId}
-                onChange={(e) => applyDefaultCategory("expense", e.target.value)}
-                className="input"
-              >
-                <option value="">Nenhuma (sugerir por item)</option>
-                {expenseCategories.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
+              <div className="relative">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
+                  style={{ background: categoryColorOf(expenseCategoryId) ?? "#cbd5e1" }}
+                />
+                <select
+                  id="import-category-expense"
+                  value={expenseCategoryId}
+                  onChange={(e) => applyDefaultCategory("expense", e.target.value)}
+                  className="input pl-7"
+                  style={selectColorStyle(expenseCategoryId)}
+                >
+                  <option value="">Nenhuma (sugerir por item)</option>
+                  {expenseCategories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div>
               <label className="label" htmlFor="import-category-income">Categoria padrão das receitas</label>
-              <select
-                id="import-category-income"
-                value={incomeCategoryId}
-                onChange={(e) => applyDefaultCategory("income", e.target.value)}
-                className="input"
-              >
-                <option value="">Nenhuma (sugerir por item)</option>
-                {incomeCategories.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
+              <div className="relative">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute left-2.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
+                  style={{ background: categoryColorOf(incomeCategoryId) ?? "#cbd5e1" }}
+                />
+                <select
+                  id="import-category-income"
+                  value={incomeCategoryId}
+                  onChange={(e) => applyDefaultCategory("income", e.target.value)}
+                  className="input pl-7"
+                  style={selectColorStyle(incomeCategoryId)}
+                >
+                  <option value="">Nenhuma (sugerir por item)</option>
+                  {incomeCategories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
 
@@ -522,25 +544,33 @@ export function ImportModal({
                   aria-label="Filtrar por descrição"
                   className="input"
                 />
-                <select
-                  aria-label="Filtrar por categoria"
-                  value={filterCategoryId}
-                  onChange={(e) => setFilterCategoryId(e.target.value)}
-                  className="input"
-                >
-                  <option value="">Todas as categorias</option>
-                  <option value="__none__">Sem categoria</option>
-                  <optgroup label="Despesas">
-                    {expenseCategories.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </optgroup>
-                  <optgroup label="Receitas">
-                    {incomeCategories.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </optgroup>
-                </select>
+                <div className="relative">
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
+                    style={{ background: categoryColorOf(filterCategoryId) ?? "#cbd5e1" }}
+                  />
+                  <select
+                    aria-label="Filtrar por categoria"
+                    value={filterCategoryId}
+                    onChange={(e) => setFilterCategoryId(e.target.value)}
+                    className="input pl-7"
+                    style={selectColorStyle(filterCategoryId)}
+                  >
+                    <option value="">Todas as categorias</option>
+                    <option value="__none__">Sem categoria</option>
+                    <optgroup label="Despesas">
+                      {expenseCategories.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Receitas">
+                      {incomeCategories.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </optgroup>
+                  </select>
+                </div>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-500">
                 <span>
@@ -602,20 +632,28 @@ export function ImportModal({
                       </span>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <select
-                        aria-label={`Categoria de ${tx.description}`}
-                        title={aiNotes[i]}
-                        value={rowCategories[i] ?? ""}
-                        onChange={(e) => setRowCategory(i, e.target.value)}
-                        className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-emerald-500"
-                      >
-                        {!fallbackCategoryId(categories, tx.type) && (
-                          <option value="">Sem categoria</option>
-                        )}
-                        {(tx.type === "expense" ? expenseCategories : incomeCategories).map((c) => (
-                          <option key={c.id} value={c.id}>{c.name}</option>
-                        ))}
-                      </select>
+                      <div className="relative min-w-0 flex-1">
+                        <span
+                          aria-hidden
+                          className="pointer-events-none absolute left-2.5 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
+                          style={{ background: categoryColorOf(rowCategories[i]) ?? "#cbd5e1" }}
+                        />
+                        <select
+                          aria-label={`Categoria de ${tx.description}`}
+                          title={aiNotes[i]}
+                          value={rowCategories[i] ?? ""}
+                          onChange={(e) => setRowCategory(i, e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-7 pr-2.5 text-xs text-slate-800 outline-none focus:border-emerald-500"
+                          style={selectColorStyle(rowCategories[i])}
+                        >
+                          {!fallbackCategoryId(categories, tx.type) && (
+                            <option value="">Sem categoria</option>
+                          )}
+                          {(tx.type === "expense" ? expenseCategories : incomeCategories).map((c) => (
+                            <option key={c.id} value={c.id}>{c.name}</option>
+                          ))}
+                        </select>
+                      </div>
                       {aiPendingRows.includes(i) && (
                         <span
                           aria-label="Buscando categoria"

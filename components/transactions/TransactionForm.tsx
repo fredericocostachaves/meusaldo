@@ -44,6 +44,12 @@ export function TransactionForm({
 
   const filteredCategories = categories.filter((c) => c.kind === type);
   const fallbackCategory = type === "transfer" ? null : fallbackCategoryId(categories, type);
+  const defaultCategoryId =
+    tx && tx.type === type ? tx.category_id ?? fallbackCategory ?? "" : fallbackCategory ?? "";
+  const [categoryId, setCategoryId] = useState(defaultCategoryId);
+  const effectiveCategoryId = categoryId || defaultCategoryId;
+  const categoryColor =
+    categories.find((c) => c.id === effectiveCategoryId)?.color ?? null;
   const activeAccounts = accounts.filter(
     (a) => !a.archived || a.id === tx?.account_id || a.id === tx?.transfer_account_id,
   );
@@ -61,7 +67,10 @@ export function TransactionForm({
           <button
             key={t.value}
             type="button"
-            onClick={() => setType(t.value)}
+            onClick={() => {
+              setType(t.value);
+              setCategoryId("");
+            }}
             className={`cursor-pointer rounded-lg px-2 py-2 text-sm font-semibold transition ${
               type === t.value ? t.active : "text-slate-600 hover:bg-white/70"
             }`}
@@ -149,20 +158,31 @@ export function TransactionForm({
         ) : (
           <div>
             <label className="label" htmlFor="tx-category">Categoria</label>
-            <select
-              key={type}
-              id="tx-category"
-              name="category_id"
-              defaultValue={
-                tx && tx.type === type ? tx.category_id ?? fallbackCategory ?? "" : fallbackCategory ?? ""
-              }
-              className="input"
-            >
-              {!fallbackCategory && <option value="">Sem categoria</option>}
-              {filteredCategories.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
+            <div className="relative">
+              <span
+                aria-hidden
+                className="pointer-events-none absolute left-3 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
+                style={{ background: categoryColor ?? "#cbd5e1" }}
+              />
+              <select
+                key={type}
+                id="tx-category"
+                name="category_id"
+                value={effectiveCategoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="input pl-7"
+                style={
+                  categoryColor
+                    ? { borderColor: categoryColor, backgroundColor: `${categoryColor}14` }
+                    : undefined
+                }
+              >
+                {!fallbackCategory && <option value="">Sem categoria</option>}
+                {filteredCategories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
           </div>
         )}
       </div>

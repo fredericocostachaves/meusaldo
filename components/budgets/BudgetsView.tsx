@@ -22,6 +22,8 @@ function BudgetForm({
   onDone: () => void;
 }) {
   const [state, formAction] = useActionState(saveBudgetAction, initial);
+  const [categoryId, setCategoryId] = useState(budget?.category_id ?? "");
+  const categoryColor = categories.find((c) => c.id === categoryId)?.color ?? null;
   useEffect(() => {
     if (state.ok) onDone();
   }, [state.ok, onDone]);
@@ -32,12 +34,31 @@ function BudgetForm({
       <FormError error={state.error} />
       <div>
         <label className="label" htmlFor="bud-cat">Categoria de despesa</label>
-        <select id="bud-cat" name="category_id" required defaultValue={budget?.category_id ?? ""} className="input">
-          <option value="" disabled>Selecione...</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
+        <div className="relative">
+          <span
+            aria-hidden
+            className="pointer-events-none absolute left-3 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
+            style={{ background: categoryColor ?? "#cbd5e1" }}
+          />
+          <select
+            id="bud-cat"
+            name="category_id"
+            required
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+            className="input pl-7"
+            style={
+              categoryColor
+                ? { borderColor: categoryColor, backgroundColor: `${categoryColor}14` }
+                : undefined
+            }
+          >
+            <option value="" disabled>Selecione...</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </div>
       </div>
       <div>
         <label className="label" htmlFor="bud-limit">Limite mensal (R$)</label>

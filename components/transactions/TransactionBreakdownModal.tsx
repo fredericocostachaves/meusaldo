@@ -352,18 +352,36 @@ export function TransactionBreakdownModal({
             {kind === "deduction" && (
               <div>
                 <label className="label" htmlFor="breakdown-category">Categoria do desconto</label>
-                <select
-                  id="breakdown-category"
-                  name="category_id"
-                  value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
-                  className="input"
-                >
-                  <option value="">Sem categoria</option>
-                  {expenseCategories.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute left-3 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
+                    style={{
+                      background:
+                        expenseCategories.find((c) => c.id === categoryId)?.color ?? "#cbd5e1",
+                    }}
+                  />
+                  <select
+                    id="breakdown-category"
+                    name="category_id"
+                    value={categoryId}
+                    onChange={(e) => setCategoryId(e.target.value)}
+                    className="input pl-7"
+                    style={
+                      expenseCategories.find((c) => c.id === categoryId)?.color
+                        ? {
+                            borderColor: expenseCategories.find((c) => c.id === categoryId)!.color,
+                            backgroundColor: `${expenseCategories.find((c) => c.id === categoryId)!.color}14`,
+                          }
+                        : undefined
+                    }
+                  >
+                    <option value="">Sem categoria</option>
+                    {expenseCategories.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
             )}
           </div>

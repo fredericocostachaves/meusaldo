@@ -134,18 +134,36 @@ export function TransactionsView({
               <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </select>
-          <select
-            aria-label="Categoria"
-            value={filters.category ?? ""}
-            onChange={(e) => pushFilters({ category: e.target.value })}
-            className="input"
-          >
-            <option value="">Todas as categorias</option>
-            <option value="__none__">Sem categoria</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>{c.name} ({c.kind === "income" ? "receita" : "despesa"})</option>
-            ))}
-          </select>
+          <div className="relative">
+            <span
+              aria-hidden
+              className="pointer-events-none absolute left-3 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
+              style={{
+                background:
+                  categories.find((c) => c.id === filters.category)?.color ?? "#cbd5e1",
+              }}
+            />
+            <select
+              aria-label="Categoria"
+              value={filters.category ?? ""}
+              onChange={(e) => pushFilters({ category: e.target.value })}
+              className="input pl-7"
+              style={
+                categories.find((c) => c.id === filters.category)?.color
+                  ? {
+                      borderColor: categories.find((c) => c.id === filters.category)!.color,
+                      backgroundColor: `${categories.find((c) => c.id === filters.category)!.color}14`,
+                    }
+                  : undefined
+              }
+            >
+              <option value="">Todas as categorias</option>
+              <option value="__none__">Sem categoria</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name} ({c.kind === "income" ? "receita" : "despesa"})</option>
+              ))}
+            </select>
+          </div>
           <form
             onSubmit={(e) => {
               e.preventDefault();
