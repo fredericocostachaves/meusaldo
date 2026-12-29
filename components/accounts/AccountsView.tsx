@@ -3,7 +3,7 @@
 import { useActionState, useCallback, useEffect, useState } from "react";
 import { deleteAccountAction, saveAccountAction } from "@/app/actions";
 import { DeleteButton, FormError, Modal, SubmitButton } from "@/components/ui";
-import { formatBRL, formatCentsPlain } from "@/lib/format";
+import { formatBRL, formatCentsPlain, formatCurrencyTyping } from "@/lib/format";
 import { ACCOUNT_TYPES, type Account, type AccountType, type ActionState } from "@/lib/types";
 
 const initial: ActionState = {};
@@ -41,6 +41,9 @@ function AccountForm({ account, onDone }: { account: Account | null; onDone: () 
             inputMode="decimal"
             placeholder="0,00"
             defaultValue={formatCentsPlain(account?.initial_balance_cents ?? 0)}
+            onInput={(e) => {
+              e.currentTarget.value = formatCurrencyTyping(e.currentTarget.value);
+            }}
             className="input"
           />
         </div>

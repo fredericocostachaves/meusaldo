@@ -4,7 +4,7 @@ import { useActionState, useCallback, useEffect, useRef, useState } from "react"
 import { contributeGoalAction, deleteGoalAction, saveGoalAction } from "@/app/finance-actions";
 import { ProgressBar } from "@/components/charts";
 import { DeleteButton, FormError, Modal, SubmitButton } from "@/components/ui";
-import { daysUntil, formatBRL, formatCentsPlain, formatDateBR } from "@/lib/format";
+import { daysUntil, formatBRL, formatCentsPlain, formatCurrencyTyping, formatDateBR } from "@/lib/format";
 import type { ActionState, Goal } from "@/lib/types";
 
 const initial: ActionState = {};
@@ -26,11 +26,11 @@ function GoalForm({ goal, onDone }: { goal: Goal | null; onDone: () => void }) {
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className="label" htmlFor="goal-target">Valor objetivo (R$)</label>
-          <input id="goal-target" name="target" required inputMode="decimal" placeholder="0,00" defaultValue={goal ? formatCentsPlain(goal.target_cents) : ""} className="input" />
+          <input id="goal-target" name="target" required inputMode="decimal" placeholder="0,00" defaultValue={goal ? formatCentsPlain(goal.target_cents) : ""} onInput={(e) => { e.currentTarget.value = formatCurrencyTyping(e.currentTarget.value); }} className="input" />
         </div>
         <div>
           <label className="label" htmlFor="goal-saved">Já guardado (R$)</label>
-          <input id="goal-saved" name="saved" inputMode="decimal" placeholder="0,00" defaultValue={formatCentsPlain(goal?.saved_cents ?? 0)} className="input" />
+          <input id="goal-saved" name="saved" inputMode="decimal" placeholder="0,00" defaultValue={formatCentsPlain(goal?.saved_cents ?? 0)} onInput={(e) => { e.currentTarget.value = formatCurrencyTyping(e.currentTarget.value); }} className="input" />
         </div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -61,7 +61,7 @@ function ContributeForm({ goalId }: { goalId: string }) {
   return (
     <form ref={formRef} action={formAction} className="flex gap-2">
       <input type="hidden" name="id" value={goalId} />
-      <input name="amount" required inputMode="decimal" placeholder="Valor (R$)" aria-label="Valor a guardar" className="input py-2 text-sm" />
+      <input name="amount" required inputMode="decimal" placeholder="Valor (R$)" aria-label="Valor a guardar" onInput={(e) => { e.currentTarget.value = formatCurrencyTyping(e.currentTarget.value); }} className="input py-2 text-sm" />
       <SubmitButton className="btn-primary btn-sm shrink-0 px-3" pendingLabel="...">Guardar</SubmitButton>
     </form>
   );

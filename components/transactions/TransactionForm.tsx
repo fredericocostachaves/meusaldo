@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import { saveTransactionAction } from "@/app/finance-actions";
 import { FormError, SubmitButton } from "@/components/ui";
-import { formatCentsPlain, todayISO } from "@/lib/format";
+import { formatCentsPlain, formatCurrencyTyping, todayISO } from "@/lib/format";
 import { fallbackCategoryId } from "@/lib/import-categories";
 import { parseBreakdownInstallment } from "@/lib/import-parse";
 import { RECURRENCE_LABELS } from "@/lib/types";
@@ -90,6 +90,9 @@ export function TransactionForm({
             inputMode="decimal"
             placeholder="0,00"
             defaultValue={tx ? formatCentsPlain(tx.amount_cents) : ""}
+            onInput={(e) => {
+              e.currentTarget.value = formatCurrencyTyping(e.currentTarget.value);
+            }}
             className="input text-lg font-bold"
           />
         </div>

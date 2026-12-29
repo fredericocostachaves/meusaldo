@@ -18,6 +18,15 @@ export function formatCentsPlain(cents: number): string {
   return PLAIN.format((cents || 0) / 100);
 }
 
+/** Formata o valor digitado em tempo real no padrão brasileiro (ex.: "423978" -> "4.239,78"). */
+export function formatCurrencyTyping(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 15);
+  if (!digits) return "";
+  const cents = Number(digits);
+  if (!Number.isFinite(cents)) return "";
+  return PLAIN.format(cents / 100);
+}
+
 /** Converte um valor digitado em reais ("1.234,56" ou "1234.56") para centavos. */
 export function parseAmountToCents(value: FormDataEntryValue | null | string): number {
   if (value === null || value === undefined) return NaN;

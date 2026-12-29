@@ -3,7 +3,7 @@
 import { useActionState, useEffect } from "react";
 import { saveCreditCardAction } from "@/app/actions";
 import { FormError, SubmitButton } from "@/components/ui";
-import { formatCentsPlain } from "@/lib/format";
+import { formatCentsPlain, formatCurrencyTyping } from "@/lib/format";
 import type { Account, ActionState } from "@/lib/types";
 
 const initial: ActionState = {};
@@ -57,6 +57,9 @@ export function CardForm({ card, onDone }: { card: Account | null; onDone: () =>
             inputMode="decimal"
             placeholder="0,00"
             defaultValue={card?.credit_limit_cents ? formatCentsPlain(card.credit_limit_cents) : ""}
+            onInput={(e) => {
+              e.currentTarget.value = formatCurrencyTyping(e.currentTarget.value);
+            }}
             className="input"
           />
         </div>

@@ -5,7 +5,7 @@ import { deleteBudgetAction, saveBudgetAction } from "@/app/finance-actions";
 import { ProgressBar } from "@/components/charts";
 import { MonthPicker } from "@/components/MonthPicker";
 import { DeleteButton, FormError, Modal, SubmitButton } from "@/components/ui";
-import { formatBRL, formatCentsPlain } from "@/lib/format";
+import { formatBRL, formatCentsPlain, formatCurrencyTyping } from "@/lib/format";
 import type { ActionState, Budget, Category } from "@/lib/types";
 
 const initial: ActionState = {};
@@ -69,6 +69,9 @@ function BudgetForm({
           inputMode="decimal"
           placeholder="0,00"
           defaultValue={budget ? formatCentsPlain(budget.limit_cents) : ""}
+          onInput={(e) => {
+            e.currentTarget.value = formatCurrencyTyping(e.currentTarget.value);
+          }}
           className="input text-lg font-bold"
         />
       </div>

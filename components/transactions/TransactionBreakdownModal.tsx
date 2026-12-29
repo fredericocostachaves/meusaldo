@@ -7,7 +7,13 @@ import {
   saveBreakdownItemAction,
 } from "@/app/finance-actions";
 import { DeleteButton, FormError, Modal, SubmitButton } from "@/components/ui";
-import { addMonthsToDate, formatBRL, formatCentsPlain, formatDateBR } from "@/lib/format";
+import {
+  addMonthsToDate,
+  formatBRL,
+  formatCentsPlain,
+  formatCurrencyTyping,
+  formatDateBR,
+} from "@/lib/format";
 import { parseBreakdownInstallment } from "@/lib/import-parse";
 import type {
   ActionState,
@@ -330,7 +336,7 @@ export function TransactionBreakdownModal({
                 inputMode="decimal"
                 placeholder="0,00"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => setAmount(formatCurrencyTyping(e.target.value))}
                 className="input"
               />
             </div>
