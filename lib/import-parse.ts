@@ -555,10 +555,33 @@ export function summarizeImport(transactions: ParsedImportTransaction[]) {
   return { count: transactions.length, income, expense };
 }
 
-const PDF_AMOUNT_RE = /(\d{1,3}(?:\.\d{3})*,\d{2})\s*([DC])(?=\s|$)/i;
+const PDF_AMOUNT_RE = /(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})\s*([DC])(?=\s|$)/i;
+const PDF_BRL_AMOUNT_RE = /R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})\s*$/i;
 const PDF_DATE_LINE_RE = /^(\d{2})\/(\d{2})\s+(.*)$/;
 const PDF_SKIP_DESC_RE =
   /^(total da fatura anterior|obrigado pelo pagamento|pagamento da fatura|saldo anterior)\b/i;
+const PDF_CREDIT_DESC_RE = /^(reembolso|estorno|cr[eé]dito|devolu[cç][aã]o|chargeback)\b/i;
+const PDF_MP_MOVEMENTS_RE = /^Movimenta[cç][oõ]es na fatura$/i;
+const PDF_MP_CARD_HEADER_RE = /^Cart[aã]o\b/i;
+
+type PdfAmountMatch = {
+  index: number;
+  amountRaw: string;
+  dc: string | null;
+};
+
+/** Localiza o valor de um lançamento em formato de fatura (D/C ou R$ no fim da linha). */
+function findPdfAmount(line: string): PdfAmountMatch | null {
+  const withDc = line.match(PDF_AMOUNT_RE);
+  if (withDc && withDc.index !== undefined) {
+    return { index: withDc.index, amountRaw: withDc[1], dc: withDc[2] };
+  }
+  const brl = line.match(PDF_BRL_AMOUNT_RE);
+  if (brl && brl.index !== undefined) {
+    return { index: brl.index, amountRaw: brl[1], dc: null };
+  }
+  return null;
+}
 
 function referenceYearMonth(dueDate: string | null): [number, number] {
   if (dueDate) {
@@ -579,11 +602,14 @@ function referenceYearMonth(dueDate: string | null): [number, number] {
  */
 export function parseInvoicePdfText(text: string): ImportParseResult {
   const clean = text.replace(/\u00a0/g, " ").replace(/\r\n?/g, "\n");
-  const dueMatch = clean.match(/(?:VENCIMENTO|Vencimento)\s*(?:\n|\s)+(\d{2}\/\d{2}\/\d{4})/);
-  const invoiceDueDate = dueMatch ? normalizeDate(dueMatch[1]) : null;
-  const totalMatch = clean.match(
-    /(?:VALOR\s+TOTAL\s+DESTA\s+FATURA|Valor\s+total\s+desta\s+fatura)[\s\S]{0,40}?R\$\s*([\d.]+,\d{2})/i,
+  const dueMatch = clean.match(
+    /(?:VENCIMENTO|Vence\s+em)\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i,
   );
+  const invoiceDueDate = dueMatch ? normalizeDate(dueMatch[1]) : null;
+  const totalMatch =
+    clean.match(
+      /(?:VALOR\s+TOTAL\s+DESTA\s+FATURA|Total\s+a\s+pagar)\s*:?[\s\S]{0,40}?R\$\s*([\d.]+,\d{2})/i,
+    ) ?? clean.match(/^Total\s+R\$\s*([\d.]+,\d{2})\s*$/m);
   const parsedTotal = totalMatch ? parseMoney(totalMatch[1]) : null;
   const invoiceTotalCents = parsedTotal !== null ? Math.round(Math.abs(parsedTotal) * 100) : null;
   const [refYear, refMonth] = referenceYearMonth(invoiceDueDate);
@@ -593,14 +619,14 @@ export function parseInvoicePdfText(text: string): ImportParseResult {
   let ignored = 0;
   let pending: { day: string; month: string; parts: string[] } | null = null;
 
-  const finish = (day: string, month: string, rawDescription: string, match: RegExpMatchArray) => {
+  const finish = (day: string, month: string, rawDescription: string, match: PdfAmountMatch) => {
     const details = splitDescriptionDetails(rawDescription.replace(/\s+/g, " ").trim());
     const description = details.description.slice(0, 120) || "Lançamento importado";
     if (PDF_SKIP_DESC_RE.test(description)) {
       ignored += 1;
       return;
     }
-    const amount = parseMoney(match[1]);
+    const amount = parseMoney(match.amountRaw);
     if (amount === null || Math.abs(amount) <= 0) {
       ignored += 1;
       return;
@@ -614,7 +640,13 @@ export function parseInvoicePdfText(text: string): ImportParseResult {
       return;
     }
     const cents = Math.round(Math.abs(amount) * 100);
-    const type = match[2].toUpperCase() === "C" ? "income" : "expense";
+    const type = match.dc
+      ? match.dc.toUpperCase() === "C"
+        ? "income"
+        : "expense"
+      : PDF_CREDIT_DESC_RE.test(description)
+        ? "income"
+        : "expense";
     const externalId = `pdf:${invoiceDueDate ?? `${refYear}-${String(refMonth).padStart(2, "0")}`}:${date}:${type}:${cents}:${description.toLowerCase()}${details.city ? `:${details.city.toLowerCase()}` : ""}`;
     transactions.push({
       date,
@@ -628,14 +660,28 @@ export function parseInvoicePdfText(text: string): ImportParseResult {
     });
   };
 
+  let skipInvoiceMovements = false;
   for (const line of lines) {
     if (!line) continue;
+    if (PDF_MP_MOVEMENTS_RE.test(line)) {
+      // Mercado Pago lista aqui o pagamento e os reembolsos da fatura anterior.
+      skipInvoiceMovements = true;
+      pending = null;
+      continue;
+    }
+    if (PDF_MP_CARD_HEADER_RE.test(line)) {
+      skipInvoiceMovements = false;
+      pending = null;
+      continue;
+    }
+    if (skipInvoiceMovements) continue;
+
     const dateMatch = line.match(PDF_DATE_LINE_RE);
     if (dateMatch) {
       pending = null;
       const [, day, month, rest] = dateMatch;
-      const amountMatch = rest.match(PDF_AMOUNT_RE);
-      if (amountMatch && amountMatch.index !== undefined) {
+      const amountMatch = findPdfAmount(rest);
+      if (amountMatch) {
         finish(day, month, rest.slice(0, amountMatch.index), amountMatch);
       } else {
         pending = { day, month, parts: [rest] };
@@ -643,8 +689,8 @@ export function parseInvoicePdfText(text: string): ImportParseResult {
       continue;
     }
     if (!pending) continue;
-    const amountMatch = line.match(PDF_AMOUNT_RE);
-    if (amountMatch && amountMatch.index !== undefined) {
+    const amountMatch = findPdfAmount(line);
+    if (amountMatch) {
       const prefix = line.slice(0, amountMatch.index).trim();
       const description = [...pending.parts, prefix].filter(Boolean).join(" ");
       finish(pending.day, pending.month, description, amountMatch);
