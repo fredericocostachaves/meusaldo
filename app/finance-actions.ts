@@ -731,7 +731,42 @@ export async function skipRecurringOccurrenceAction(formData: FormData): Promise
       INSERT INTO transaction_recurrence_skips (user_id, parent_id, step)
       VALUES (${user.id}, ${parentId}::uuid, ${Number(stepMatch[1])})
       ON CONFLICT (parent_id, step) DO NOTHING`;
+    await sql`DELETE FROM transactions WHERE id = ${id} AND user_id = ${user.id}`;
+    revalidatePath("/", "layout");
+    return;
   }
+
+  // Ocorrência inicial (raiz): promove a próxima ocorrência a nova raiz da série.
+  const childRows = await sql`
+    SELECT id, external_id FROM transactions
+    WHERE user_id = ${user.id} AND recurrence_parent_id = ${id}::uuid
+    ORDER BY date ASC
+    LIMIT 1`;
+  if (childRows.length === 0) {
+    await sql`DELETE FROM transactions WHERE id = ${id} AND user_id = ${user.id}`;
+    revalidatePath("/", "layout");
+    return;
+  }
+  const newRootId = String(childRows[0].id);
+  const promotedMatch = String(childRows[0].external_id ?? "").match(/:(\d+)$/);
+  const promotedStep = promotedMatch ? Number(promotedMatch[1]) : 1;
+  await sql`
+    UPDATE transactions
+    SET recurrence_parent_id = NULL, external_id = NULL
+    WHERE id = ${newRootId}::uuid AND user_id = ${user.id}`;
+  await sql`
+    UPDATE transactions
+    SET recurrence_parent_id = ${newRootId}::uuid,
+        external_id = 'rec:' || ${newRootId} || ':' ||
+          (CAST(substring(external_id from ':([0-9]+)$') AS integer) - ${promotedStep})
+    WHERE user_id = ${user.id} AND recurrence_parent_id = ${id}::uuid`;
+  await sql`
+    DELETE FROM transaction_recurrence_skips
+    WHERE user_id = ${user.id} AND parent_id = ${id}::uuid AND step <= ${promotedStep}`;
+  await sql`
+    UPDATE transaction_recurrence_skips
+    SET parent_id = ${newRootId}::uuid, step = step - ${promotedStep}
+    WHERE user_id = ${user.id} AND parent_id = ${id}::uuid`;
   await sql`DELETE FROM transactions WHERE id = ${id} AND user_id = ${user.id}`;
   revalidatePath("/", "layout");
 }

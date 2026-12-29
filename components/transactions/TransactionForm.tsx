@@ -1,9 +1,13 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import { saveTransactionAction } from "@/app/finance-actions";
+import { useRouter } from "next/navigation";
+import {
+  saveTransactionAction,
+  skipRecurringOccurrenceAction,
+} from "@/app/finance-actions";
 import { FormError, SubmitButton } from "@/components/ui";
-import { formatCentsPlain, todayISO } from "@/lib/format";
+import { formatCentsPlain, formatDateBR, todayISO } from "@/lib/format";
 import { fallbackCategoryId } from "@/lib/import-categories";
 import { parseBreakdownInstallment } from "@/lib/import-parse";
 import { RECURRENCE_LABELS } from "@/lib/types";
@@ -29,10 +33,12 @@ export function TransactionForm({
   defaultMonth: string;
   onDone: () => void;
 }) {
+  const router = useRouter();
   const [state, formAction] = useActionState(saveTransactionAction, initial);
   const [type, setType] = useState<TxType>(tx?.type ?? "expense");
   const [recurrence, setRecurrence] = useState(tx?.recurrence ?? "");
   const [description, setDescription] = useState(tx?.description ?? "");
+  const [skipping, setSkipping] = useState(false);
   const installment =
     type === "expense" ? parseBreakdownInstallment(description) : null;
 
@@ -47,6 +53,24 @@ export function TransactionForm({
   );
   const today = todayISO();
   const defaultDate = tx?.date ?? (today.startsWith(defaultMonth) ? today : `${defaultMonth}-01`);
+
+  async function handleSkip() {
+    if (!tx) return;
+    const message = tx.recurrence_parent_id
+      ? `Pular a ocorrência de "${tx.description}" em ${formatDateBR(tx.date)}? Ela não será contabilizada neste mês e a série continuará nos meses seguintes.`
+      : `Pular a ocorrência de "${tx.description}" em ${formatDateBR(tx.date)}? A série recorrente continuará a partir da próxima ocorrência.`;
+    if (!window.confirm(message)) return;
+    setSkipping(true);
+    try {
+      const formData = new FormData();
+      formData.set("id", tx.id);
+      await skipRecurringOccurrenceAction(formData);
+      router.refresh();
+      onDone();
+    } finally {
+      setSkipping(false);
+    }
+  }
 
   return (
     <form action={formAction} className="space-y-4">
@@ -198,6 +222,25 @@ export function TransactionForm({
           className="input resize-none"
         />
       </div>
+
+      {tx && tx.recurrence && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-100 bg-amber-50 px-3 py-2.5">
+          <div>
+            <p className="text-sm font-semibold text-amber-800">Pular esta ocorrência</p>
+            <p className="text-xs text-amber-700">
+              Não contabiliza este mês; a série recorrente continua nos meses seguintes.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleSkip}
+            disabled={skipping}
+            className="btn-secondary btn-sm"
+          >
+            {skipping ? "Pulando..." : "Pular mês"}
+          </button>
+        </div>
+      )}
 
       <div className="flex justify-end gap-2 pt-1">
         <button type="button" onClick={onDone} className="btn-secondary">Cancelar</button>
