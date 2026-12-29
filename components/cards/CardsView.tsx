@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { deleteCreditCardAction } from "@/app/actions";
 import { CardForm } from "@/components/cards/CardForm";
+import { CardBrandBadge } from "@/components/cards/CardBrand";
 import { MonthPicker } from "@/components/MonthPicker";
 import { ImportModal } from "@/components/transactions/ImportModal";
 import { DeleteButton, Modal } from "@/components/ui";
@@ -143,9 +144,9 @@ export function CardsView({
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate text-base font-bold text-slate-900">{card.name}</p>
-                      <p className="mt-0.5 text-xs font-medium text-slate-500">
-                        {card.credit_brand || "Cartão de crédito"}
-                      </p>
+                      <div className="mt-1.5">
+                        <CardBrandBadge brand={card.credit_brand} />
+                      </div>
                     </div>
                     {card.archived && <span className="badge shrink-0 bg-slate-100 text-slate-500">Arquivado</span>}
                   </div>

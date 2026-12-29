@@ -1,16 +1,24 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { saveCreditCardAction } from "@/app/actions";
 import { FormError, SubmitButton } from "@/components/ui";
+import {
+  BrandLogo,
+  CARD_BRANDS,
+  cardBrandOption,
+} from "@/components/cards/CardBrand";
 import { formatCentsPlain, formatCurrencyTyping } from "@/lib/format";
 import type { Account, ActionState } from "@/lib/types";
 
 const initial: ActionState = {};
-const BRANDS = ["Visa", "Mastercard", "Elo", "American Express", "Hipercard", "Diners Club"];
 
 export function CardForm({ card, onDone }: { card: Account | null; onDone: () => void }) {
   const [state, formAction] = useActionState(saveCreditCardAction, initial);
+  const initialBrand = card?.credit_brand ?? "";
+  const [brand, setBrand] = useState(initialBrand);
+  const selectedBrand = cardBrandOption(brand);
+  const customBrand = selectedBrand ? "" : brand;
   useEffect(() => {
     if (state.ok) onDone();
   }, [state.ok, onDone]);
@@ -31,38 +39,52 @@ export function CardForm({ card, onDone }: { card: Account | null; onDone: () =>
           className="input"
         />
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label className="label" htmlFor="card-brand">Bandeira</label>
-          <input
-            id="card-brand"
-            name="credit_brand"
-            list="card-brands"
-            maxLength={40}
-            placeholder="Ex.: Visa, Mastercard"
-            defaultValue={card?.credit_brand ?? ""}
-            className="input"
-          />
-          <datalist id="card-brands">
-            {BRANDS.map((brand) => (
-              <option key={brand} value={brand} />
-            ))}
-          </datalist>
+      <div>
+        <span className="label">Bandeira</span>
+        <input type="hidden" name="credit_brand" value={brand} />
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="group" aria-label="Bandeira do cartão">
+          {CARD_BRANDS.map((option) => {
+            const selected = selectedBrand?.id === option.id;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setBrand(selected ? "" : option.value)}
+                className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 transition ${
+                  selected
+                    ? "border-emerald-500 bg-emerald-50 ring-2 ring-emerald-100"
+                    : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                }`}
+              >
+                <BrandLogo id={option.id} />
+                <span className="text-[11px] font-medium text-slate-600">{option.value}</span>
+              </button>
+            );
+          })}
         </div>
-        <div>
-          <label className="label" htmlFor="card-limit">Limite total (R$)</label>
-          <input
-            id="card-limit"
-            name="credit_limit"
-            inputMode="decimal"
-            placeholder="0,00"
-            defaultValue={card?.credit_limit_cents ? formatCentsPlain(card.credit_limit_cents) : ""}
-            onInput={(e) => {
-              e.currentTarget.value = formatCurrencyTyping(e.currentTarget.value);
-            }}
-            className="input"
-          />
-        </div>
+        <input
+          id="card-brand"
+          value={customBrand}
+          maxLength={40}
+          placeholder="Outra bandeira (opcional)"
+          onChange={(e) => setBrand(e.target.value)}
+          className="input mt-2"
+        />
+      </div>
+      <div>
+        <label className="label" htmlFor="card-limit">Limite total (R$)</label>
+        <input
+          id="card-limit"
+          name="credit_limit"
+          inputMode="decimal"
+          placeholder="0,00"
+          defaultValue={card?.credit_limit_cents ? formatCentsPlain(card.credit_limit_cents) : ""}
+          onInput={(e) => {
+            e.currentTarget.value = formatCurrencyTyping(e.currentTarget.value);
+          }}
+          className="input"
+        />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
