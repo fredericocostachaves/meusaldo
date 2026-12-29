@@ -72,6 +72,7 @@ ALTER TABLE transactions ADD COLUMN IF NOT EXISTS external_id text;
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS ignore_for_history boolean NOT NULL DEFAULT false;
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS recurrence text;
 ALTER TABLE transactions ADD COLUMN IF NOT EXISTS recurrence_parent_id uuid REFERENCES transactions(id) ON DELETE CASCADE;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS recurrence_skip_months smallint[] NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS transactions_user_date_idx ON transactions (user_id, date DESC);
 CREATE INDEX IF NOT EXISTS transactions_user_category_idx ON transactions (user_id, category_id);
 CREATE UNIQUE INDEX IF NOT EXISTS transactions_import_dedupe_idx

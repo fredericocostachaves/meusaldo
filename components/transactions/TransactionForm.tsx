@@ -14,6 +14,7 @@ import { RECURRENCE_LABELS } from "@/lib/types";
 import type { Account, ActionState, Category, Transaction, TxType } from "@/lib/types";
 
 const initial: ActionState = {};
+const MONTH_LABELS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 const TYPES: { value: TxType; label: string; active: string }[] = [
   { value: "expense", label: "Despesa", active: "bg-rose-500 text-white shadow-sm" },
   { value: "income", label: "Receita", active: "bg-emerald-500 text-white shadow-sm" },
@@ -38,6 +39,7 @@ export function TransactionForm({
   const [type, setType] = useState<TxType>(tx?.type ?? "expense");
   const [recurrence, setRecurrence] = useState(tx?.recurrence ?? "");
   const [description, setDescription] = useState(tx?.description ?? "");
+  const [skipMonths, setSkipMonths] = useState<number[]>(tx?.recurrence_skip_months ?? []);
   const [skipping, setSkipping] = useState(false);
   const installment =
     type === "expense" ? parseBreakdownInstallment(description) : null;
@@ -208,6 +210,48 @@ export function TransactionForm({
           <p className="mt-1 text-xs text-slate-500">
             Marque quando esta receita ou despesa se repete periodicamente.
           </p>
+        </div>
+      )}
+
+      {type !== "transfer" && recurrence && !installment && (
+        <div className="rounded-xl border border-slate-200 p-3">
+          <p className="text-sm font-medium text-slate-700">Meses pulados da recorrência</p>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Marque os meses em que este lançamento não deve ser gerado (ex.: janeiro, quando a
+            matrícula cobre a parcela do mês seguinte).
+          </p>
+          <div className="mt-2 grid grid-cols-6 gap-1.5 sm:grid-cols-12">
+            {MONTH_LABELS.map((label, index) => {
+              const month = index + 1;
+              const active = skipMonths.includes(month);
+              return (
+                <label
+                  key={month}
+                  className={`flex cursor-pointer items-center justify-center rounded-lg border px-1 py-1.5 text-xs font-medium transition ${
+                    active
+                      ? "border-amber-300 bg-amber-50 text-amber-800"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-amber-200"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    name="skip_months"
+                    value={month}
+                    checked={active}
+                    onChange={(e) =>
+                      setSkipMonths(
+                        e.target.checked
+                          ? [...skipMonths, month].sort((a, b) => a - b)
+                          : skipMonths.filter((m) => m !== month),
+                      )
+                    }
+                    className="sr-only"
+                  />
+                  {label}
+                </label>
+              );
+            })}
+          </div>
         </div>
       )}
 

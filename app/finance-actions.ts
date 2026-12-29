@@ -99,6 +99,14 @@ export async function saveTransactionAction(
   const notes = text(formData, "notes") || null;
   const recurrenceRaw = text(formData, "recurrence");
   let recurrence: RecurrenceFrequency | null = null;
+  const skipMonths = [
+    ...new Set(
+      formData
+        .getAll("skip_months")
+        .map((value) => Number(value))
+        .filter((value) => Number.isInteger(value) && value >= 1 && value <= 12),
+    ),
+  ].sort((a, b) => a - b);
 
   if (!["income", "expense", "transfer"].includes(type)) return fail("Tipo de lançamento inválido.");
   if (!Number.isFinite(amount) || amount <= 0) return fail("Informe um valor maior que zero.");
@@ -136,6 +144,7 @@ export async function saveTransactionAction(
   if (hasInstallments) recurrence = null;
 
   const isRecurring = recurrence !== null && (type === "income" || type === "expense");
+  const effectiveSkipMonths = isRecurring ? skipMonths : [];
   let savedId: string;
 
   if (id) {
@@ -163,6 +172,12 @@ export async function saveTransactionAction(
     // Ao editar o lançamento principal, recria as ocorrências futuras sem duplicar.
     if (!existingParentId) {
       await sql`
+        UPDATE transactions
+        SET recurrence_skip_months = ARRAY(
+          SELECT jsonb_array_elements_text(${JSON.stringify(effectiveSkipMonths)}::jsonb)::smallint
+        )
+        WHERE id = ${savedId}::uuid AND user_id = ${user.id}`;
+      await sql`
         DELETE FROM transactions
         WHERE user_id = ${user.id} AND recurrence_parent_id = ${savedId}`;
       if (isRecurring && recurrence) {
@@ -175,6 +190,7 @@ export async function saveTransactionAction(
           categoryId: categoryValue,
           notes,
           recurrence,
+          skipMonths: effectiveSkipMonths,
         });
       }
       if (hasInstallments && installment) {
@@ -190,13 +206,61 @@ export async function saveTransactionAction(
           installmentTotal: installment.total,
         });
       }
+    } else {
+      // Editando uma ocorrência: se os meses pulados mudaram, atualiza a raiz e recria a série.
+      const rootRows = await sql`
+        SELECT id, type, amount_cents, description, to_char(date, 'YYYY-MM-DD') AS date,
+          account_id, category_id, notes, recurrence, recurrence_skip_months
+        FROM transactions
+        WHERE id = ${existingParentId}::uuid AND user_id = ${user.id}
+        LIMIT 1`;
+      const root = rootRows[0];
+      if (root) {
+        const oldSkip = Array.isArray(root.recurrence_skip_months)
+          ? (root.recurrence_skip_months as unknown[])
+              .map(Number)
+              .sort((a, b) => a - b)
+          : [];
+        const newSkip = root.recurrence ? effectiveSkipMonths : [];
+        const changed =
+          oldSkip.length !== newSkip.length ||
+          oldSkip.some((value, index) => value !== newSkip[index]);
+        if (changed) {
+          await sql`
+            UPDATE transactions
+            SET recurrence_skip_months = ARRAY(
+              SELECT jsonb_array_elements_text(${JSON.stringify(newSkip)}::jsonb)::smallint
+            )
+            WHERE id = ${existingParentId}::uuid AND user_id = ${user.id}`;
+          await sql`
+            DELETE FROM transactions
+            WHERE user_id = ${user.id} AND recurrence_parent_id = ${existingParentId}::uuid`;
+          if (root.recurrence) {
+            await createRecurringOccurrences(user.id, existingParentId, {
+              type: String(root.type),
+              amountCents: Number(root.amount_cents),
+              description: String(root.description),
+              date: String(root.date),
+              accountId: String(root.account_id),
+              categoryId: root.category_id ? String(root.category_id) : null,
+              notes: (root.notes as string | null) ?? null,
+              recurrence: String(root.recurrence) as RecurrenceFrequency,
+              skipMonths: newSkip,
+            });
+          }
+        }
+      }
     }
   } else {
     const inserted = await sql`
       INSERT INTO transactions
-        (user_id, type, amount_cents, description, date, account_id, category_id, transfer_account_id, notes, recurrence)
+        (user_id, type, amount_cents, description, date, account_id, category_id,
+         transfer_account_id, notes, recurrence, recurrence_skip_months)
       VALUES (${user.id}, ${type}, ${amount}, ${description}, ${date}::date,
-              ${accountId}, ${categoryValue}, ${transferValue}, ${notes}, ${recurrence})
+              ${accountId}, ${categoryValue}, ${transferValue}, ${notes}, ${recurrence},
+              ARRAY(
+                SELECT jsonb_array_elements_text(${JSON.stringify(effectiveSkipMonths)}::jsonb)::smallint
+              ))
       RETURNING id`;
     savedId = String(inserted[0].id);
     if (isRecurring && recurrence) {
@@ -209,6 +273,7 @@ export async function saveTransactionAction(
         categoryId: categoryValue,
         notes,
         recurrence,
+        skipMonths: effectiveSkipMonths,
       });
     }
     if (hasInstallments && installment) {

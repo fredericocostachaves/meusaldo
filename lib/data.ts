@@ -239,11 +239,13 @@ export async function getTransactions(
       t.notes, t.account_id, a.name AS account_name,
       t.category_id, c.name AS category_name, c.color AS category_color,
       t.transfer_account_id, ta.name AS transfer_account_name, t.recurrence,
-      t.recurrence_parent_id
+      t.recurrence_parent_id,
+      COALESCE(p.recurrence_skip_months, t.recurrence_skip_months, '{}') AS recurrence_skip_months
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id
     LEFT JOIN categories c ON c.id = t.category_id
     LEFT JOIN accounts ta ON ta.id = t.transfer_account_id
+    LEFT JOIN transactions p ON p.id = t.recurrence_parent_id
     WHERE ${where.join(" AND ")}
     ORDER BY ${sortExpr} ${sortDir}, t.date DESC, t.created_at DESC${limitSql}`;
   const rows = await sql.query(text, params);
@@ -263,6 +265,9 @@ export async function getTransactions(
     transfer_account_name: (r.transfer_account_name as string | null) ?? null,
     recurrence: (r.recurrence as Transaction["recurrence"]) ?? null,
     recurrence_parent_id: r.recurrence_parent_id ? String(r.recurrence_parent_id) : null,
+    recurrence_skip_months: Array.isArray(r.recurrence_skip_months)
+      ? (r.recurrence_skip_months as unknown[]).map(Number)
+      : [],
   }));
 }
 
@@ -472,20 +477,24 @@ export async function createRecurringOccurrences(
     categoryId: string | null;
     notes: string | null;
     recurrence: RecurrenceFrequency;
+    skipMonths?: number[];
   },
 ): Promise<void> {
   const skipRows = await sql`
     SELECT step FROM transaction_recurrence_skips
     WHERE user_id = ${userId} AND parent_id = ${parentId}::uuid`;
   const skipped = new Set(skipRows.map((r) => Number(r.step)));
+  const skipMonths = new Set(base.skipMonths ?? []);
   const occurrences: RecurringOccurrenceInput[] = [];
   for (let step = 1; step <= RECURRENCE_FUTURE_COUNT; step++) {
     if (skipped.has(step)) continue;
+    const date = recurrenceStepDate(base.date, base.recurrence, step);
+    if (skipMonths.has(Number(date.slice(5, 7)))) continue;
     occurrences.push({
       type: base.type,
       amount_cents: base.amountCents,
       description: base.description,
-      date: recurrenceStepDate(base.date, base.recurrence, step),
+      date,
       category_id: base.categoryId,
       notes: base.notes,
       recurrence: base.recurrence,
@@ -561,7 +570,7 @@ export async function createInstallmentOccurrences(
 export async function ensureRecurringOccurrences(userId: string): Promise<void> {
   const anchors = await sql`
     SELECT id, type, amount_cents, description, to_char(date, 'YYYY-MM-DD') AS date,
-      account_id, category_id, notes, recurrence
+      account_id, category_id, notes, recurrence, recurrence_skip_months
     FROM transactions
     WHERE user_id = ${userId}
       AND recurrence IS NOT NULL
@@ -605,6 +614,11 @@ export async function ensureRecurringOccurrences(userId: string): Promise<void> 
     if (!RECURRENCE_FREQUENCIES.includes(recurrence)) continue;
     const anchorId = String(anchor.id);
     const baseDate = String(anchor.date);
+    const skipMonths = new Set(
+      Array.isArray(anchor.recurrence_skip_months)
+        ? (anchor.recurrence_skip_months as unknown[]).map(Number)
+        : [],
+    );
     let step = maxStepByParent.get(anchorId) ?? 0;
     const missing: RecurringOccurrenceInput[] = [];
     let scanned = 0;
@@ -615,6 +629,7 @@ export async function ensureRecurringOccurrences(userId: string): Promise<void> 
       const date = recurrenceStepDate(baseDate, recurrence, step);
       if (date > horizon) break;
       if (skippedByParent.get(anchorId)?.has(step)) continue;
+      if (skipMonths.has(Number(date.slice(5, 7)))) continue;
       if (date < today) continue;
       missing.push({
         type: String(anchor.type),
