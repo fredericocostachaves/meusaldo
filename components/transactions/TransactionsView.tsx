@@ -76,7 +76,12 @@ export function TransactionsView({
     router.push(`${pathname}?${search.toString()}`);
   }
 
-  const income = transactions.filter((t) => t.type === "income").reduce((s, t) => s + t.amount_cents, 0);
+  const deductionExpense = transactions
+    .filter((t) => t.type === "expense" && t.exclude_from_balance)
+    .reduce((s, t) => s + t.amount_cents, 0);
+  const income =
+    transactions.filter((t) => t.type === "income").reduce((s, t) => s + t.amount_cents, 0) +
+    deductionExpense;
   const expense = transactions.filter((t) => t.type === "expense").reduce((s, t) => s + t.amount_cents, 0);
   const activeSort = filters.sort ?? "date";
   const activeDir = filters.dir === "asc" ? "asc" : "desc";
@@ -289,6 +294,14 @@ export function TransactionsView({
                           Detalhada
                         </span>
                       )}
+                      {tx.breakdown_item_id && (
+                        <span
+                          title="Despesa gerada pelo detalhamento de uma receita. Não altera o saldo da conta."
+                          className="inline-flex shrink-0 items-center rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700"
+                        >
+                          Desconto do contracheque
+                        </span>
+                      )}
                     </p>
                     <p className="truncate text-xs text-slate-500">
                       {tx.account_name}
@@ -343,17 +356,23 @@ export function TransactionsView({
                         </button>
                       </form>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setEditing(tx)}
-                      className="btn-secondary btn-sm"
-                    >
-                      Editar
-                    </button>
+                    {!tx.breakdown_item_id && (
+                      <button
+                        type="button"
+                        onClick={() => setEditing(tx)}
+                        className="btn-secondary btn-sm"
+                      >
+                        Editar
+                      </button>
+                    )}
                     <DeleteButton
                       action={deleteTransactionAction}
                       id={tx.id}
-                      confirmText={`Excluir o lançamento "${tx.description}"?`}
+                      confirmText={
+                        tx.breakdown_item_id
+                          ? `Excluir o desconto "${tx.description}" do detalhamento da receita?`
+                          : `Excluir o lançamento "${tx.description}"?`
+                      }
                     />
                   </div>
                 </li>

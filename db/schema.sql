@@ -130,6 +130,32 @@ CREATE UNIQUE INDEX IF NOT EXISTS transaction_breakdown_items_installment_idx
   ON transaction_breakdown_items (installment_parent_id, transaction_id)
   WHERE installment_parent_id IS NOT NULL;
 
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS exclude_from_balance boolean NOT NULL DEFAULT false;
+ALTER TABLE transactions ADD COLUMN IF NOT EXISTS breakdown_item_id uuid
+  REFERENCES transaction_breakdown_items(id) ON DELETE CASCADE;
+CREATE UNIQUE INDEX IF NOT EXISTS transactions_breakdown_item_idx
+  ON transactions (breakdown_item_id);
+
+-- Cria as despesas vinculadas aos descontos já cadastrados no detalhamento da receita.
+INSERT INTO transactions
+  (user_id, type, amount_cents, description, date, account_id, category_id,
+   exclude_from_balance, ignore_for_history, breakdown_item_id)
+SELECT b.user_id, 'expense', b.amount_cents, b.description, t.date, t.account_id,
+  CASE WHEN c.kind = 'expense' THEN b.category_id ELSE NULL END,
+  true, true, b.id
+FROM transaction_breakdown_items b
+JOIN transactions t ON t.id = b.transaction_id AND t.type = 'income'
+LEFT JOIN categories c ON c.id = b.category_id AND c.user_id = b.user_id
+WHERE b.kind = 'deduction'
+ON CONFLICT (breakdown_item_id) DO UPDATE
+SET amount_cents = EXCLUDED.amount_cents,
+    description = EXCLUDED.description,
+    date = EXCLUDED.date,
+    account_id = EXCLUDED.account_id,
+    category_id = EXCLUDED.category_id,
+    exclude_from_balance = true,
+    ignore_for_history = true;
+
 CREATE TABLE IF NOT EXISTS budgets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

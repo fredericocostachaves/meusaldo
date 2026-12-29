@@ -391,6 +391,12 @@ export function TransactionBreakdownModal({
               </div>
             )}
           </div>
+          {kind === "deduction" && (
+            <p className="rounded-xl border border-rose-100 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              O desconto será criado como despesa na tela de lançamentos e entrará nos gráficos e
+              orçamentos, mas não altera o saldo da conta (o valor creditado é líquido).
+            </p>
+          )}
           {editingChild ? (
             <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600">
               Parcela {editingItem?.installment_number} de {editingItem?.installment_total} de um item parcelado.

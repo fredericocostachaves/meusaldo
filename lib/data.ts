@@ -27,10 +27,10 @@ export async function getAccounts(userId: string): Promise<Account[]> {
       a.credit_limit_cents, a.credit_brand, a.credit_closing_day, a.credit_due_day,
       CASE WHEN a.type = 'credit' THEN inv.current_invoice_cents ELSE NULL END AS current_invoice_cents,
       (a.initial_balance_cents
-        + COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'income' AND t.account_id = a.id), 0)
-        - COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'expense' AND t.account_id = a.id), 0)
-        + COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'transfer' AND t.transfer_account_id = a.id), 0)
-        - COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'transfer' AND t.account_id = a.id), 0)
+        + COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'income' AND t.account_id = a.id AND t.exclude_from_balance = false), 0)
+        - COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'expense' AND t.account_id = a.id AND t.exclude_from_balance = false), 0)
+        + COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'transfer' AND t.transfer_account_id = a.id AND t.exclude_from_balance = false), 0)
+        - COALESCE((SELECT SUM(t.amount_cents) FROM transactions t WHERE t.type = 'transfer' AND t.account_id = a.id AND t.exclude_from_balance = false), 0)
       ) AS balance_cents
     FROM accounts a
     LEFT JOIN LATERAL (
@@ -42,6 +42,7 @@ export async function getAccounts(userId: string): Promise<Account[]> {
       WHERE a.type = 'credit'
         AND t.account_id = a.id
         AND t.type IN ('income', 'expense')
+        AND t.exclude_from_balance = false
         AND t.date <= ${today}::date
         AND t.date >= CASE
           WHEN a.credit_closing_day IS NULL THEN date_trunc('month', ${today}::date)::date
@@ -240,7 +241,8 @@ export async function getTransactions(
       t.category_id, c.name AS category_name, c.color AS category_color,
       t.transfer_account_id, ta.name AS transfer_account_name, t.recurrence,
       t.recurrence_parent_id,
-      COALESCE(p.recurrence_skip_months, t.recurrence_skip_months, '{}') AS recurrence_skip_months
+      COALESCE(p.recurrence_skip_months, t.recurrence_skip_months, '{}') AS recurrence_skip_months,
+      t.exclude_from_balance, t.breakdown_item_id
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id
     LEFT JOIN categories c ON c.id = t.category_id
@@ -268,6 +270,8 @@ export async function getTransactions(
     recurrence_skip_months: Array.isArray(r.recurrence_skip_months)
       ? (r.recurrence_skip_months as unknown[]).map(Number)
       : [],
+    exclude_from_balance: Boolean(r.exclude_from_balance),
+    breakdown_item_id: r.breakdown_item_id ? String(r.breakdown_item_id) : null,
   }));
 }
 
@@ -297,6 +301,42 @@ export async function getTransactionBreakdownItems(
     installment_total: r.installment_total == null ? null : Number(r.installment_total),
     installment_end_date: (r.installment_end_date as string | null) ?? null,
   }));
+}
+
+/** Sincroniza todas as despesas vinculadas aos descontos do detalhamento do usuário. */
+export async function syncBreakdownDeductionTransactions(userId: string): Promise<void> {
+  await sql`
+    DELETE FROM transactions tx
+    USING transaction_breakdown_items b
+    WHERE tx.breakdown_item_id = b.id
+      AND tx.user_id = ${userId}
+      AND (
+        b.kind <> 'deduction'
+        OR NOT EXISTS (
+          SELECT 1 FROM transactions src
+          WHERE src.id = b.transaction_id AND src.type = 'income'
+        )
+      )`;
+  await sql`
+    INSERT INTO transactions
+      (user_id, type, amount_cents, description, date, account_id, category_id,
+       exclude_from_balance, ignore_for_history, breakdown_item_id)
+    SELECT b.user_id, 'expense', b.amount_cents, b.description, t.date, t.account_id,
+      CASE WHEN c.kind = 'expense' THEN b.category_id ELSE NULL END,
+      true, true, b.id
+    FROM transaction_breakdown_items b
+    JOIN transactions t ON t.id = b.transaction_id AND t.type = 'income'
+    LEFT JOIN categories c ON c.id = b.category_id AND c.user_id = b.user_id
+    WHERE b.user_id = ${userId} AND b.kind = 'deduction'
+    ON CONFLICT (breakdown_item_id) DO UPDATE
+    SET type = 'expense',
+        amount_cents = EXCLUDED.amount_cents,
+        description = EXCLUDED.description,
+        date = EXCLUDED.date,
+        account_id = EXCLUDED.account_id,
+        category_id = EXCLUDED.category_id,
+        exclude_from_balance = true,
+        ignore_for_history = true`;
 }
 
 function monthDiff(fromMonth: string, toMonth: string): number {
@@ -407,6 +447,7 @@ export async function syncBreakdownInstallments(
       JSON.stringify(occurrences),
     ],
   );
+  await syncBreakdownDeductionTransactions(userId);
 }
 
 /** Garante que itens parcelados do detalhamento tenham as parcelas futuras já criadas. */
@@ -419,6 +460,7 @@ export async function ensureBreakdownInstallments(userId: string): Promise<void>
   for (const root of roots) {
     await syncBreakdownInstallments(userId, String(root.id));
   }
+  await syncBreakdownDeductionTransactions(userId);
 }
 
 const RECURRENCE_FUTURE_COUNT = 12;
@@ -556,6 +598,7 @@ export async function createInstallmentOccurrences(
        WHERE t.user_id = $1 AND t.account_id = $2
          AND t.description = x.description AND t.date = x.date::date
          AND t.amount_cents = x.amount_cents
+         AND t.exclude_from_balance = false
      )
      ON CONFLICT (user_id, account_id, external_id) WHERE external_id IS NOT NULL DO NOTHING`,
     [userId, base.accountId, parentId, JSON.stringify(occurrences)],
@@ -702,7 +745,8 @@ export type PeriodSummary = {
 export async function getPeriodSummary(userId: string, month: string): Promise<PeriodSummary> {
   const rows = await sql`
     SELECT
-      COALESCE(SUM(CASE WHEN type = 'income' THEN amount_cents END), 0) AS income_cents,
+      COALESCE(SUM(CASE WHEN type = 'income' OR (type = 'expense' AND exclude_from_balance)
+        THEN amount_cents END), 0) AS income_cents,
       COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_cents END), 0) AS expense_cents,
       COALESCE(SUM(CASE WHEN type = 'transfer' THEN amount_cents END), 0) AS transfer_cents,
       COUNT(*) AS count
@@ -723,14 +767,30 @@ export async function getCategoryTotals(
   month: string,
 ): Promise<CategoryTotal[]> {
   const rows = await sql`
-    SELECT t.category_id, COALESCE(c.name, 'Sem categoria') AS category_name,
+    WITH items AS (
+      SELECT t.category_id, t.amount_cents
+      FROM transactions t
+      WHERE t.user_id = ${userId} AND t.type = ${kind}
+        AND to_char(t.date, 'YYYY-MM') = ${month}
+      UNION ALL
+      SELECT src.category_id, t.amount_cents
+      FROM transactions t
+      JOIN transaction_breakdown_items b ON b.id = t.breakdown_item_id
+      JOIN transactions src ON src.id = b.transaction_id
+      WHERE ${kind} = 'income'
+        AND t.user_id = ${userId}
+        AND t.type = 'expense'
+        AND t.exclude_from_balance = true
+        AND b.kind = 'deduction'
+        AND src.type = 'income'
+        AND to_char(t.date, 'YYYY-MM') = ${month}
+    )
+    SELECT i.category_id, COALESCE(c.name, 'Sem categoria') AS category_name,
       COALESCE(c.color, '#94a3b8') AS category_color,
-      SUM(t.amount_cents) AS total_cents
-    FROM transactions t
-    LEFT JOIN categories c ON c.id = t.category_id
-    WHERE t.user_id = ${userId} AND t.type = ${kind}
-      AND to_char(t.date, 'YYYY-MM') = ${month}
-    GROUP BY t.category_id, c.name, c.color
+      SUM(i.amount_cents) AS total_cents
+    FROM items i
+    LEFT JOIN categories c ON c.id = i.category_id
+    GROUP BY i.category_id, c.name, c.color
     ORDER BY total_cents DESC`;
   return rows.map((r) => ({
     category_id: r.category_id ? String(r.category_id) : null,
@@ -746,7 +806,8 @@ export async function getMonthlySeries(userId: string, months: string[]): Promis
   const end = `${addMonths(months[months.length - 1], 1)}-01`;
   const rows = await sql`
     SELECT to_char(date, 'YYYY-MM') AS month,
-      COALESCE(SUM(CASE WHEN type = 'income' THEN amount_cents END), 0) AS income_cents,
+      COALESCE(SUM(CASE WHEN type = 'income' OR (type = 'expense' AND exclude_from_balance)
+        THEN amount_cents END), 0) AS income_cents,
       COALESCE(SUM(CASE WHEN type = 'expense' THEN amount_cents END), 0) AS expense_cents
     FROM transactions
     WHERE user_id = ${userId} AND date >= ${start}::date AND date < ${end}::date

@@ -15,6 +15,7 @@ import {
   createInstallmentOccurrences,
   createRecurringOccurrences,
   getCategories,
+  syncBreakdownDeductionTransactions,
   syncBreakdownInstallments,
 } from "@/lib/data";
 import { FALLBACK_CATEGORY_NAMES, normalizeImportText } from "@/lib/import-categories";
@@ -149,10 +150,15 @@ export async function saveTransactionAction(
 
   if (id) {
     const existing = await sql`
-      SELECT recurrence_parent_id FROM transactions
+      SELECT recurrence_parent_id, breakdown_item_id FROM transactions
       WHERE id = ${id} AND user_id = ${user.id}
       LIMIT 1`;
     if (existing.length === 0) return fail("Lançamento não encontrado.");
+    if (existing[0].breakdown_item_id) {
+      return fail(
+        "Esta despesa é gerada pelo detalhamento da receita. Edite ou exclua o item no detalhamento.",
+      );
+    }
     const existingParentId = existing[0].recurrence_parent_id
       ? String(existing[0].recurrence_parent_id)
       : null;
@@ -290,6 +296,7 @@ export async function saveTransactionAction(
       });
     }
   }
+  await syncBreakdownDeductionTransactions(user.id);
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -388,6 +395,7 @@ export async function saveBreakdownItemAction(
       await syncBreakdownInstallments(user.id, String(inserted[0].id));
     }
   }
+  await syncBreakdownDeductionTransactions(user.id);
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -419,6 +427,7 @@ async function reconcileCardInvoicePayments(userId: string): Promise<void> {
       WHERE t.user_id = ${userId}
         AND a.type <> 'credit'
         AND t.type IN ('expense', 'transfer')
+        AND t.exclude_from_balance = false
         AND t.amount_cents = ${Number(invoice.total_cents)}
         AND t.date >= ${dueDate}::date - interval '10 days'
         AND t.date <= ${dueDate}::date + interval '15 days'
@@ -444,7 +453,8 @@ async function reconcileCardInvoicePayments(userId: string): Promise<void> {
     FROM credit_card_invoices ci
     WHERE ci.user_id = ${userId}
       AND ci.payment_transaction_id = t.id
-      AND t.type = 'expense'`;
+      AND t.type = 'expense'
+      AND t.exclude_from_balance = false`;
 }
 
 export async function importTransactionsAction(
@@ -679,6 +689,7 @@ export async function importTransactionsAction(
         WHERE t.user_id = ${user.id}
           AND a.type <> 'credit'
           AND t.type = 'expense'
+          AND t.exclude_from_balance = false
           AND t.amount_cents = ${invoiceTotal}
           AND t.date >= ${invoiceDueDate}::date - interval '10 days'
           AND t.date <= ${invoiceDueDate}::date + interval '15 days'
@@ -917,7 +928,19 @@ export async function skipRecurringOccurrenceAction(formData: FormData): Promise
 export async function deleteTransactionAction(formData: FormData): Promise<void> {
   const user = await requireUser();
   const id = text(formData, "id");
-  await sql`DELETE FROM transactions WHERE id = ${id} AND user_id = ${user.id}`;
+  const rows = await sql`
+    SELECT breakdown_item_id FROM transactions
+    WHERE id = ${id} AND user_id = ${user.id}
+    LIMIT 1`;
+  const breakdownItemId = rows[0]?.breakdown_item_id ? String(rows[0].breakdown_item_id) : "";
+  if (breakdownItemId) {
+    // Excluir a despesa gerada equivale a excluir o desconto no detalhamento.
+    await sql`
+      DELETE FROM transaction_breakdown_items
+      WHERE id = ${breakdownItemId}::uuid AND user_id = ${user.id}`;
+  } else {
+    await sql`DELETE FROM transactions WHERE id = ${id} AND user_id = ${user.id}`;
+  }
   revalidatePath("/", "layout");
 }
 

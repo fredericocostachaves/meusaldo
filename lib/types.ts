@@ -73,6 +73,8 @@ export type Transaction = {
   recurrence: RecurrenceFrequency | null;
   recurrence_parent_id: string | null;
   recurrence_skip_months: number[];
+  exclude_from_balance: boolean;
+  breakdown_item_id: string | null;
 };
 
 export type BreakdownKind = "earning" | "deduction";
