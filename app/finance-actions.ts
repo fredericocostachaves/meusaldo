@@ -485,6 +485,7 @@ export async function importTransactionsAction(
     category_id: string | null;
     ignore_for_history: boolean;
     is_installment: boolean;
+    recurrence: RecurrenceFrequency | null;
   }[] = [];
   for (const item of parsed) {
     const r = item as Record<string, unknown>;
@@ -511,6 +512,11 @@ export async function importTransactionsAction(
       insNumber >= 1 &&
       insTotal >= insNumber &&
       insTotal <= 48;
+    const recurrenceRaw = typeof r.recurrence === "string" ? r.recurrence.trim() : "";
+    const recurrence =
+      !isInstallment && RECURRENCE_FREQUENCIES.includes(recurrenceRaw as RecurrenceFrequency)
+        ? (recurrenceRaw as RecurrenceFrequency)
+        : null;
     const hashId = (desc: string) =>
       `inst:${createHash("sha1")
         .update(`${type}|${amount}|${desc.toLowerCase()}`)
@@ -532,6 +538,7 @@ export async function importTransactionsAction(
       category_id: categoryId,
       ignore_for_history: ignoreForHistory,
       is_installment: isInstallment,
+      recurrence,
     });
 
     if (isInstallment && insTotal > insNumber) {
@@ -546,6 +553,7 @@ export async function importTransactionsAction(
           category_id: categoryId,
           ignore_for_history: ignoreForHistory,
           is_installment: true,
+          recurrence: null,
         });
       }
     }
@@ -613,15 +621,36 @@ export async function importTransactionsAction(
 
   const inserted = await sql.query(
     `INSERT INTO transactions
-       (user_id, type, amount_cents, description, date, account_id, category_id, transfer_account_id, external_id, ignore_for_history)
-     SELECT $1, x.type, x.amount_cents, x.description, x.date::date, $2, x.category_id::uuid, NULL, x.external_id, x.ignore_for_history
+       (user_id, type, amount_cents, description, date, account_id, category_id, transfer_account_id, external_id, ignore_for_history, recurrence)
+     SELECT $1, x.type, x.amount_cents, x.description, x.date::date, $2, x.category_id::uuid, NULL, x.external_id, x.ignore_for_history, x.recurrence
      FROM jsonb_to_recordset($3::jsonb) AS x(
-       type text, amount_cents bigint, description text, date text, external_id text, category_id text, ignore_for_history boolean
+       type text, amount_cents bigint, description text, date text, external_id text, category_id text, ignore_for_history boolean, recurrence text
      )
      ON CONFLICT (user_id, account_id, external_id) WHERE external_id IS NOT NULL DO NOTHING
-     RETURNING id`,
+     RETURNING id, external_id`,
     [user.id, accountId, JSON.stringify(rowsToInsert)],
   );
+  const insertedRows = inserted as { id: string; external_id: string | null }[];
+  const sourceByExternalId = new Map<string, (typeof rowsToInsert)[number]>();
+  for (const row of rowsToInsert) {
+    if (row.external_id) sourceByExternalId.set(row.external_id, row);
+  }
+  for (const insertedRow of insertedRows) {
+    const source = insertedRow.external_id
+      ? sourceByExternalId.get(insertedRow.external_id)
+      : undefined;
+    if (!source?.recurrence || source.is_installment) continue;
+    await createRecurringOccurrences(user.id, String(insertedRow.id), {
+      type: source.type,
+      amountCents: source.amount_cents,
+      description: source.description,
+      date: source.date,
+      accountId,
+      categoryId: source.category_id,
+      notes: null,
+      recurrence: source.recurrence,
+    });
+  }
   const invoiceDueDate = text(formData, "invoice_due_date");
   const invoiceTotalRaw = text(formData, "invoice_total_cents");
   const invoiceTotal = Number(invoiceTotalRaw);

@@ -71,6 +71,7 @@ export function ImportModal({
   const [parsed, setParsed] = useState<ImportParseResult | null>(null);
   const [rowCategories, setRowCategories] = useState<string[]>([]);
   const [rowOutOfPattern, setRowOutOfPattern] = useState<boolean[]>([]);
+  const [rowRecurring, setRowRecurring] = useState<boolean[]>([]);
   const [filterText, setFilterText] = useState("");
   const [filterCategoryId, setFilterCategoryId] = useState("");
   const [filterOutOfPattern, setFilterOutOfPattern] = useState(false);
@@ -168,6 +169,7 @@ export function ImportModal({
       ),
     );
     setRowOutOfPattern(result.transactions.map(() => false));
+    setRowRecurring(result.transactions.map(() => false));
     void requestAiSuggestions(result, local);
   }
 
@@ -185,6 +187,7 @@ export function ImportModal({
           setParsed(null);
           setRowCategories([]);
           setRowOutOfPattern([]);
+          setRowRecurring([]);
           setParseError(password ? response.error : null);
           return;
         }
@@ -193,6 +196,7 @@ export function ImportModal({
           setParsed(null);
           setRowCategories([]);
           setRowOutOfPattern([]);
+          setRowRecurring([]);
           setParseError(response.error);
           return;
         }
@@ -200,6 +204,7 @@ export function ImportModal({
         setParsed(null);
         setRowCategories([]);
         setRowOutOfPattern([]);
+        setRowRecurring([]);
         setParseError(response.error);
         return;
       }
@@ -225,6 +230,7 @@ export function ImportModal({
     setParsed(null);
     setRowCategories([]);
     setRowOutOfPattern([]);
+    setRowRecurring([]);
     setFilterText("");
     setFilterCategoryId("");
     setFilterOutOfPattern(false);
@@ -276,6 +282,9 @@ export function ImportModal({
         return sum + (tx.type === "expense" && total > n ? total - n : 0);
       }, 0)
     : 0;
+  const recurringCount = parsed
+    ? parsed.transactions.filter((tx, i) => tx.type === "expense" && rowRecurring[i]).length
+    : 0;
   const invoiceMismatch =
     parsed != null &&
     parsed.invoiceTotalCents != null &&
@@ -304,12 +313,17 @@ export function ImportModal({
     setRowOutOfPattern((prev) => prev.map((v, i) => (i === index ? value : v)));
   }
 
+  function setRowRecurringAt(index: number, value: boolean) {
+    setRowRecurring((prev) => prev.map((v, i) => (i === index ? value : v)));
+  }
+
   const payload = parsed
     ? JSON.stringify(
         parsed.transactions.map((tx, i) => ({
           ...tx,
           category_id: rowCategories[i] || null,
           ignore_for_history: rowOutOfPattern[i] ?? false,
+          recurrence: rowRecurring[i] ? "monthly" : null,
         })),
       )
     : "";
@@ -508,6 +522,11 @@ export function ImportModal({
                     {futureInstallments} parcela(s) futura(s) serão criadas
                   </span>
                 )}
+                {recurringCount > 0 && (
+                  <span className="text-sky-700">
+                    {recurringCount} despesa(s) recorrente(s) mensal(is)
+                  </span>
+                )}
                 {aiLoading && (
                   <span
                     role="status"
@@ -661,6 +680,22 @@ export function ImportModal({
                           className="inline-block h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent"
                         />
                       )}
+                      {tx.type === "expense" &&
+                        tx.installment_number == null &&
+                        tx.installment_total == null && (
+                          <label
+                            title="Marque para criar automaticamente as próximas ocorrências mensais desta despesa."
+                            className="flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={rowRecurring[i] ?? false}
+                              onChange={(e) => setRowRecurringAt(i, e.target.checked)}
+                              className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-sky-600"
+                            />
+                            Recorrente
+                          </label>
+                        )}
                       <label
                         title="Marque se este lançamento está fora do padrão: a categoria escolhida não será considerada como padrão em classificações futuras."
                         className="flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-600"
