@@ -216,7 +216,7 @@ export function TransactionsView({
               );
               const displayDescription = hasInstallment
                 ? tx.description
-                    .replace(/(?:^|\s)\d{1,2}\s+DE\s+\d{1,2}(?=\s|$)\s*/i, " ")
+                    .replace(/(?:^|\s)\(?\d{1,3}\s*(?:DE|\/)\s*\d{1,3}\)?(?=\s|$)\s*/i, " ")
                     .replace(/\s+/g, " ")
                     .trim() || tx.description
                 : tx.description;

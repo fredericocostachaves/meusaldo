@@ -12,6 +12,7 @@ import {
   parseAmountToCents,
 } from "@/lib/format";
 import {
+  createInstallmentOccurrences,
   createRecurringOccurrences,
   getCategories,
   syncBreakdownInstallments,
@@ -20,6 +21,7 @@ import { FALLBACK_CATEGORY_NAMES, normalizeImportText } from "@/lib/import-categ
 import { suggestCategoriesWithGemini } from "@/lib/gemini-categories";
 import {
   ImportParseError,
+  nextBreakdownInstallmentDescription,
   parseBreakdownInstallment,
   splitDescriptionDetails,
   type PdfImportResultState,
@@ -78,21 +80,7 @@ async function ensureFallbackCategory(
 }
 
 function nextInstallmentDescription(description: string, number: number): string {
-  const matches = [...description.matchAll(/(\d{1,2})\s+DE\s+(\d{1,2})/gi)];
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const match = matches[i];
-    const n = Number(match[1]);
-    const total = Number(match[2]);
-    if (n >= 1 && total > n && total <= 48) {
-      const index = match.index ?? 0;
-      const replaced = match[0].replace(
-        match[1],
-        String(number).padStart(match[1].length, "0"),
-      );
-      return description.slice(0, index) + replaced + description.slice(index + match[0].length);
-    }
-  }
-  return description;
+  return nextBreakdownInstallmentDescription(description, number);
 }
 
 export async function saveTransactionAction(
@@ -143,6 +131,9 @@ export async function saveTransactionAction(
 
   const categoryValue = categoryId || null;
   const transferValue = transferAccountId || null;
+  const installment = type === "expense" ? parseBreakdownInstallment(description) : null;
+  const hasInstallments = Boolean(installment && installment.total > installment.number);
+  if (hasInstallments) recurrence = null;
 
   const isRecurring = recurrence !== null && (type === "income" || type === "expense");
   let savedId: string;
@@ -156,7 +147,8 @@ export async function saveTransactionAction(
     const existingParentId = existing[0].recurrence_parent_id
       ? String(existing[0].recurrence_parent_id)
       : null;
-    const keepParentId = existingParentId && recurrence ? existingParentId : null;
+    const keepParentId =
+      existingParentId && (recurrence || installment) ? existingParentId : null;
     const rows = await sql`
       UPDATE transactions
       SET type = ${type}, amount_cents = ${amount}, description = ${description},
@@ -185,6 +177,19 @@ export async function saveTransactionAction(
           recurrence,
         });
       }
+      if (hasInstallments && installment) {
+        await createInstallmentOccurrences(user.id, savedId, {
+          type,
+          amountCents: amount,
+          description,
+          date,
+          accountId,
+          categoryId: categoryValue,
+          notes,
+          installmentNumber: installment.number,
+          installmentTotal: installment.total,
+        });
+      }
     }
   } else {
     const inserted = await sql`
@@ -204,6 +209,19 @@ export async function saveTransactionAction(
         categoryId: categoryValue,
         notes,
         recurrence,
+      });
+    }
+    if (hasInstallments && installment) {
+      await createInstallmentOccurrences(user.id, savedId, {
+        type,
+        amountCents: amount,
+        description,
+        date,
+        accountId,
+        categoryId: categoryValue,
+        notes,
+        installmentNumber: installment.number,
+        installmentTotal: installment.total,
       });
     }
   }

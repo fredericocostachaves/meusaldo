@@ -491,6 +491,64 @@ export async function createRecurringOccurrences(
   await insertRecurringOccurrences(userId, base.accountId, parentId, occurrences);
 }
 
+/** Gera as parcelas futuras de uma compra parcelada (ex.: "Jeep 8/39" -> 9/39 ... 39/39). */
+export async function createInstallmentOccurrences(
+  userId: string,
+  parentId: string,
+  base: {
+    type: string;
+    amountCents: number;
+    description: string;
+    date: string;
+    accountId: string;
+    categoryId: string | null;
+    notes: string | null;
+    installmentNumber: number;
+    installmentTotal: number;
+  },
+): Promise<void> {
+  const occurrences: {
+    type: string;
+    amount_cents: number;
+    description: string;
+    date: string;
+    category_id: string;
+    notes: string | null;
+    external_id: string;
+  }[] = [];
+  for (let k = base.installmentNumber + 1; k <= base.installmentTotal; k++) {
+    occurrences.push({
+      type: base.type,
+      amount_cents: base.amountCents,
+      description: nextBreakdownInstallmentDescription(base.description, k),
+      date: addMonthsToDate(base.date, k - base.installmentNumber),
+      category_id: base.categoryId ?? "",
+      notes: base.notes,
+      external_id: `inst:${parentId}:${k}`,
+    });
+  }
+  if (occurrences.length === 0) return;
+  await sql.query(
+    `INSERT INTO transactions
+       (user_id, type, amount_cents, description, date, account_id, category_id,
+        transfer_account_id, notes, recurrence, external_id, recurrence_parent_id)
+     SELECT $1, x.type, x.amount_cents, x.description, x.date::date, $2,
+            NULLIF(x.category_id, '')::uuid, NULL, x.notes, NULL, x.external_id, $3::uuid
+     FROM jsonb_to_recordset($4::jsonb) AS x(
+       type text, amount_cents bigint, description text, date text,
+       category_id text, notes text, external_id text
+     )
+     WHERE NOT EXISTS (
+       SELECT 1 FROM transactions t
+       WHERE t.user_id = $1 AND t.account_id = $2
+         AND t.description = x.description AND t.date = x.date::date
+         AND t.amount_cents = x.amount_cents
+     )
+     ON CONFLICT (user_id, account_id, external_id) WHERE external_id IS NOT NULL DO NOTHING`,
+    [userId, base.accountId, parentId, JSON.stringify(occurrences)],
+  );
+}
+
 /**
  * Estende as séries recorrentes existentes: garante que cada lançamento
  * principal recorrente tenha ocorrências futuras até os próximos 12 meses

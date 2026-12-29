@@ -45,18 +45,9 @@ export function splitDescriptionDetails(raw: string): {
     }
   }
 
-  let installmentNumber: number | null = null;
-  let installmentTotal: number | null = null;
-  const matches = [...description.matchAll(/(?:^|\s)(\d{1,2})\s+DE\s+(\d{1,2})(?=\s|$)/gi)];
-  for (let i = matches.length - 1; i >= 0; i--) {
-    const n = Number(matches[i][1]);
-    const total = Number(matches[i][2]);
-    if (n >= 1 && total >= n && total <= 48) {
-      installmentNumber = n;
-      installmentTotal = total;
-      break;
-    }
-  }
+  const parsed = parseBreakdownInstallment(description);
+  const installmentNumber = parsed ? parsed.number : null;
+  const installmentTotal = parsed ? parsed.total : null;
 
   return { description, city, installmentNumber, installmentTotal };
 }

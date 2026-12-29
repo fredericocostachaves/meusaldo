@@ -5,6 +5,7 @@ import { saveTransactionAction } from "@/app/finance-actions";
 import { FormError, SubmitButton } from "@/components/ui";
 import { formatCentsPlain, todayISO } from "@/lib/format";
 import { fallbackCategoryId } from "@/lib/import-categories";
+import { parseBreakdownInstallment } from "@/lib/import-parse";
 import { RECURRENCE_LABELS } from "@/lib/types";
 import type { Account, ActionState, Category, Transaction, TxType } from "@/lib/types";
 
@@ -31,6 +32,9 @@ export function TransactionForm({
   const [state, formAction] = useActionState(saveTransactionAction, initial);
   const [type, setType] = useState<TxType>(tx?.type ?? "expense");
   const [recurrence, setRecurrence] = useState(tx?.recurrence ?? "");
+  const [description, setDescription] = useState(tx?.description ?? "");
+  const installment =
+    type === "expense" ? parseBreakdownInstallment(description) : null;
 
   useEffect(() => {
     if (state.ok) onDone();
@@ -92,9 +96,19 @@ export function TransactionForm({
           required
           maxLength={120}
           placeholder={type === "income" ? "Ex.: Salário de dezembro" : "Ex.: Supermercado"}
-          defaultValue={tx?.description ?? ""}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
           className="input"
         />
+        {installment && (
+          <p className="mt-1 text-xs text-violet-700">
+            Compra parcelada detectada: parcela <strong>{installment.number}</strong> de{" "}
+            <strong>{installment.total}</strong>.
+            {installment.number < installment.total
+              ? ` As parcelas ${installment.number + 1} a ${installment.total} serão geradas automaticamente.`
+              : " Última parcela, nenhuma parcela futura será gerada."}
+          </p>
+        )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -157,9 +171,10 @@ export function TransactionForm({
           <select
             id="tx-recurrence"
             name="recurrence"
-            value={recurrence}
+            value={installment ? "" : recurrence}
+            disabled={installment !== null}
             onChange={(e) => setRecurrence(e.target.value)}
-            className="input"
+            className="input disabled:cursor-not-allowed disabled:bg-slate-100"
           >
             <option value="">Não recorrente</option>
             {(Object.entries(RECURRENCE_LABELS) as [string, string][]).map(([value, label]) => (
