@@ -202,8 +202,8 @@ export function TransactionBreakdownModal({
                 <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-emerald-700">Proventos</p>
                 <ul className="space-y-1.5">
                   {earnings.map((item) => (
-                    <li key={item.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
-                      <span className="min-w-0 break-words text-slate-700">
+                    <li key={item.id} className="grid grid-cols-[minmax(0,1fr)_7.5rem] items-center gap-x-3 gap-y-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_7.5rem_auto]">
+                      <div className="min-w-0 break-words text-slate-700">
                         {item.description}
                         {item.frequency === "annual" && (
                           <span className="ml-1.5 inline-flex rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
@@ -211,9 +211,16 @@ export function TransactionBreakdownModal({
                           </span>
                         )}
                         {renderInstallmentBadge(item)}
+                        {item.installment_end_date && (
+                          <p className="text-xs text-slate-500">
+                            Parcelado até {formatDateBR(item.installment_end_date)}
+                          </p>
+                        )}
+                      </div>
+                      <span className="whitespace-nowrap text-right font-semibold tabular-nums text-emerald-700">
+                        +{formatBRL(item.amount_cents)}
                       </span>
-                      <span className="shrink-0 font-semibold text-emerald-700">+{formatBRL(item.amount_cents)}</span>
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="col-span-2 flex shrink-0 items-center justify-end gap-1.5 sm:col-span-1">
                         <button type="button" onClick={() => startEdit(item)} className="btn-secondary btn-sm">Editar</button>
                         <DeleteButton
                           action={deleteBreakdownItemAction}
@@ -231,7 +238,7 @@ export function TransactionBreakdownModal({
                 <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-rose-700">Descontos</p>
                 <ul className="space-y-1.5">
                   {deductions.map((item) => (
-                    <li key={item.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                    <li key={item.id} className="grid grid-cols-[minmax(0,1fr)_7.5rem] items-center gap-x-3 gap-y-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm sm:grid-cols-[minmax(0,1fr)_7.5rem_auto]">
                       <div className="min-w-0">
                         <p className="break-words text-slate-700">
                           {item.description}
@@ -251,8 +258,10 @@ export function TransactionBreakdownModal({
                           <p className="text-xs text-slate-500">{item.category_name}</p>
                         )}
                       </div>
-                      <span className="shrink-0 font-semibold text-rose-700">−{formatBRL(item.amount_cents)}</span>
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="whitespace-nowrap text-right font-semibold tabular-nums text-rose-700">
+                        −{formatBRL(item.amount_cents)}
+                      </span>
+                      <div className="col-span-2 flex shrink-0 items-center justify-end gap-1.5 sm:col-span-1">
                         <button type="button" onClick={() => startEdit(item)} className="btn-secondary btn-sm">Editar</button>
                         <DeleteButton
                           action={deleteBreakdownItemAction}
