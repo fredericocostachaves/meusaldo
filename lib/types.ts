@@ -133,6 +133,7 @@ export type ActionState = {
 export type ImportActionState = ActionState & {
   imported?: number;
   skipped?: number;
+  reconciled?: number;
 };
 
 export type CategorySuggestion = {

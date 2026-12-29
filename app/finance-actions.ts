@@ -484,6 +484,7 @@ export async function importTransactionsAction(
     external_id: string;
     category_id: string | null;
     ignore_for_history: boolean;
+    is_installment: boolean;
   }[] = [];
   for (const item of parsed) {
     const r = item as Record<string, unknown>;
@@ -530,6 +531,7 @@ export async function importTransactionsAction(
       external_id: externalId,
       category_id: categoryId,
       ignore_for_history: ignoreForHistory,
+      is_installment: isInstallment,
     });
 
     if (isInstallment && insTotal > insNumber) {
@@ -543,6 +545,7 @@ export async function importTransactionsAction(
           external_id: hashId(futureDescription),
           category_id: categoryId,
           ignore_for_history: ignoreForHistory,
+          is_installment: true,
         });
       }
     }
@@ -567,6 +570,47 @@ export async function importTransactionsAction(
     }
   }
 
+  // Concilia lançamentos importados com ocorrências recorrentes existentes de mesmo valor/mês,
+  // mesmo quando a descrição do banco é diferente.
+  const recurringRows = await sql`
+    SELECT id, type, amount_cents, to_char(date, 'YYYY-MM-DD') AS date
+    FROM transactions
+    WHERE user_id = ${user.id} AND account_id = ${accountId}
+      AND recurrence IS NOT NULL`;
+  const recurringByKey = new Map<string, { id: string; date: string }[]>();
+  for (const recurring of recurringRows) {
+    const date = String(recurring.date);
+    const key = `${String(recurring.type)}|${Number(recurring.amount_cents)}|${date.slice(0, 7)}`;
+    const list = recurringByKey.get(key) ?? [];
+    list.push({ id: String(recurring.id), date });
+    recurringByKey.set(key, list);
+  }
+  const usedRecurring = new Set<string>();
+  let reconciled = 0;
+  const rowsToInsert = rows.filter((row) => {
+    if (row.is_installment) return true;
+    const key = `${row.type}|${row.amount_cents}|${row.date.slice(0, 7)}`;
+    const candidates = recurringByKey.get(key);
+    if (!candidates) return true;
+    let best: { id: string; date: string } | null = null;
+    let bestDiff = Infinity;
+    for (const candidate of candidates) {
+      if (usedRecurring.has(candidate.id)) continue;
+      const diff = Math.abs(
+        new Date(`${candidate.date}T00:00:00Z`).getTime() -
+          new Date(`${row.date}T00:00:00Z`).getTime(),
+      );
+      if (diff < bestDiff) {
+        best = candidate;
+        bestDiff = diff;
+      }
+    }
+    if (!best) return true;
+    usedRecurring.add(best.id);
+    reconciled += 1;
+    return false;
+  });
+
   const inserted = await sql.query(
     `INSERT INTO transactions
        (user_id, type, amount_cents, description, date, account_id, category_id, transfer_account_id, external_id, ignore_for_history)
@@ -576,7 +620,7 @@ export async function importTransactionsAction(
      )
      ON CONFLICT (user_id, account_id, external_id) WHERE external_id IS NOT NULL DO NOTHING
      RETURNING id`,
-    [user.id, accountId, JSON.stringify(rows)],
+    [user.id, accountId, JSON.stringify(rowsToInsert)],
   );
   const invoiceDueDate = text(formData, "invoice_due_date");
   const invoiceTotalRaw = text(formData, "invoice_total_cents");
@@ -632,7 +676,12 @@ export async function importTransactionsAction(
   await reconcileCardInvoicePayments(user.id);
   revalidatePath("/", "layout");
   const imported = inserted.length;
-  return { ok: true, imported, skipped: rows.length - imported };
+  return {
+    ok: true,
+    imported,
+    skipped: rowsToInsert.length - imported,
+    reconciled,
+  };
 }
 
 export async function parsePdfImportAction(

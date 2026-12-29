@@ -351,6 +351,12 @@ export function ImportModal({
             <p className="font-semibold">
               {state.imported} lançamento(s) importado(s) com sucesso.
             </p>
+            {!!state.reconciled && (
+              <p className="mt-1 text-emerald-700">
+                {state.reconciled} lançamento(s) conciliado(s) com lançamentos recorrentes
+                existentes de mesmo valor no mês.
+              </p>
+            )}
             {!!state.skipped && (
               <p className="mt-1 text-emerald-700">
                 {state.skipped} lançamento(s) já existiam na conta e foram ignorados.
