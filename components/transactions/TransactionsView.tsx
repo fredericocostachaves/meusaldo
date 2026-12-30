@@ -322,7 +322,7 @@ export function TransactionsView({
                     {positive ? "+" : isTransfer ? "" : "−"}
                     {formatBRL(tx.amount_cents)}
                   </span>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex w-full shrink-0 items-center justify-end gap-1.5 sm:w-60">
                     {positive && (
                       <button
                         type="button"
