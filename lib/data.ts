@@ -179,6 +179,7 @@ export type TransactionFilters = {
   q?: string;
   fromDate?: string;
   toDate?: string;
+  ids?: string[];
   sort?: TransactionSort;
   dir?: TransactionSortDir;
   limit?: number;
@@ -219,6 +220,10 @@ export async function getTransactions(
   if (filters.toDate) {
     params.push(filters.toDate);
     where.push(`t.date <= $${params.length}::date`);
+  }
+  if (filters.ids && filters.ids.length > 0) {
+    params.push(JSON.stringify(filters.ids));
+    where.push(`t.id IN (SELECT jsonb_array_elements_text($${params.length}::jsonb)::uuid)`);
   }
   let limitSql = "";
   if (filters.limit) {

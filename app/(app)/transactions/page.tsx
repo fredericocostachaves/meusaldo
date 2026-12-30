@@ -74,8 +74,26 @@ export default async function TransactionsPage({
     getTransactionBreakdownItems(user.id),
   ]);
   const breakdownByTxId: Record<string, typeof breakdownItems> = {};
+  const sourceIdByItemId = new Map<string, string>();
   for (const item of breakdownItems) {
     (breakdownByTxId[item.transaction_id] ??= []).push(item);
+    sourceIdByItemId.set(item.id, item.transaction_id);
+  }
+  const sourceIds = [
+    ...new Set(
+      transactions
+        .map((tx) => (tx.breakdown_item_id ? sourceIdByItemId.get(tx.breakdown_item_id) : undefined))
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const sourceTransactions =
+    sourceIds.length > 0 ? await getTransactions(user.id, { ids: sourceIds }) : [];
+  const sourceById = new Map(sourceTransactions.map((tx) => [tx.id, tx]));
+  const breakdownSourceByItemId: Record<string, (typeof sourceTransactions)[number]> = {};
+  for (const item of breakdownItems) {
+    if (item.kind !== "deduction") continue;
+    const source = sourceById.get(item.transaction_id);
+    if (source) breakdownSourceByItemId[item.id] = source;
   }
 
   return (
@@ -87,6 +105,7 @@ export default async function TransactionsPage({
       categories={categories}
       categoryHistory={categoryHistory}
       breakdownByTxId={breakdownByTxId}
+      breakdownSourceByItemId={breakdownSourceByItemId}
       openNew={first("new") === "1"}
     />
   );

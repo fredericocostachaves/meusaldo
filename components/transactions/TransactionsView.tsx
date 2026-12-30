@@ -44,6 +44,7 @@ export function TransactionsView({
   categories,
   categoryHistory,
   breakdownByTxId = {},
+  breakdownSourceByItemId = {},
   openNew = false,
 }: {
   month: string;
@@ -53,6 +54,7 @@ export function TransactionsView({
   categories: Category[];
   categoryHistory?: CategoryHistory;
   breakdownByTxId?: Record<string, TransactionBreakdownItem[]>;
+  breakdownSourceByItemId?: Record<string, Transaction>;
   openNew?: boolean;
 }) {
   const router = useRouter();
@@ -65,6 +67,15 @@ export function TransactionsView({
   const closeImport = useCallback(() => setImportOpen(false), []);
   const closeEdit = useCallback(() => setEditing(null), []);
   const closeBreakdown = useCallback(() => setBreakdownTx(null), []);
+
+  function openEdit(tx: Transaction) {
+    if (tx.breakdown_item_id) {
+      const source = breakdownSourceByItemId[tx.breakdown_item_id];
+      if (source) setBreakdownTx(source);
+      return;
+    }
+    setEditing(tx);
+  }
 
   function pushFilters(next: Partial<TransactionFiltersUI>) {
     const merged = { ...filters, ...next };
@@ -355,15 +366,18 @@ export function TransactionsView({
                         </button>
                       </form>
                     )}
-                    {!tx.breakdown_item_id && (
-                      <button
-                        type="button"
-                        onClick={() => setEditing(tx)}
-                        className="btn-secondary btn-sm"
-                      >
-                        Editar
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => openEdit(tx)}
+                      className="btn-secondary btn-sm"
+                      title={
+                        tx.breakdown_item_id
+                          ? "Editar no detalhamento do contracheque"
+                          : undefined
+                      }
+                    >
+                      Editar
+                    </button>
                     <DeleteButton
                       action={deleteTransactionAction}
                       id={tx.id}
