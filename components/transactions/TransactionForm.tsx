@@ -180,7 +180,9 @@ export function TransactionForm({
                     : undefined
                 }
               >
-                {!fallbackCategory && <option value="">Sem categoria</option>}
+                {!fallbackCategory && (
+                  <option value="">{type === "income" ? "Outras receitas" : "Outras despesas"}</option>
+                )}
                 {filteredCategories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}

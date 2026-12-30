@@ -322,7 +322,15 @@ export async function syncBreakdownDeductionTransactions(userId: string): Promis
       (user_id, type, amount_cents, description, date, account_id, category_id,
        exclude_from_balance, ignore_for_history, breakdown_item_id)
     SELECT b.user_id, 'expense', b.amount_cents, b.description, t.date, t.account_id,
-      CASE WHEN c.kind = 'expense' THEN b.category_id ELSE NULL END,
+      COALESCE(
+        CASE WHEN c.kind = 'expense' THEN b.category_id END,
+        (
+          SELECT fc.id FROM categories fc
+          WHERE fc.user_id = b.user_id AND fc.kind = 'expense'
+            AND lower(fc.name) = 'outras despesas'
+          LIMIT 1
+        )
+      ),
       true, true, b.id
     FROM transaction_breakdown_items b
     JOIN transactions t ON t.id = b.transaction_id AND t.type = 'income'
@@ -767,13 +775,19 @@ export async function getCategoryTotals(
   month: string,
 ): Promise<CategoryTotal[]> {
   const rows = await sql`
-    WITH items AS (
-      SELECT t.category_id, t.amount_cents
+    WITH fallback AS (
+      SELECT id FROM categories
+      WHERE user_id = ${userId} AND kind = ${kind}
+        AND lower(name) = CASE WHEN ${kind} = 'income' THEN 'outras receitas' ELSE 'outras despesas' END
+      LIMIT 1
+    ),
+    items AS (
+      SELECT COALESCE(t.category_id, (SELECT id FROM fallback)) AS category_id, t.amount_cents
       FROM transactions t
       WHERE t.user_id = ${userId} AND t.type = ${kind}
         AND to_char(t.date, 'YYYY-MM') = ${month}
       UNION ALL
-      SELECT src.category_id, t.amount_cents
+      SELECT COALESCE(src.category_id, (SELECT id FROM fallback)) AS category_id, t.amount_cents
       FROM transactions t
       JOIN transaction_breakdown_items b ON b.id = t.breakdown_item_id
       JOIN transactions src ON src.id = b.transaction_id
@@ -785,8 +799,9 @@ export async function getCategoryTotals(
         AND src.type = 'income'
         AND to_char(t.date, 'YYYY-MM') = ${month}
     )
-    SELECT i.category_id, COALESCE(c.name, 'Sem categoria') AS category_name,
-      COALESCE(c.color, '#94a3b8') AS category_color,
+    SELECT i.category_id,
+      COALESCE(c.name, CASE WHEN ${kind} = 'income' THEN 'Outras receitas' ELSE 'Outras despesas' END) AS category_name,
+      COALESCE(c.color, CASE WHEN ${kind} = 'income' THEN '#84cc16' ELSE '#94a3b8' END) AS category_color,
       SUM(i.amount_cents) AS total_cents
     FROM items i
     LEFT JOIN categories c ON c.id = i.category_id

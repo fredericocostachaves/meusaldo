@@ -577,7 +577,6 @@ export function ImportModal({
                     style={selectColorStyle(filterCategoryId)}
                   >
                     <option value="">Todas as categorias</option>
-                    <option value="__none__">Sem categoria</option>
                     <optgroup label="Despesas">
                       {expenseCategories.map((c) => (
                         <option key={c.id} value={c.id}>{c.name}</option>
@@ -666,7 +665,9 @@ export function ImportModal({
                           style={selectColorStyle(rowCategories[i])}
                         >
                           {!fallbackCategoryId(categories, tx.type) && (
-                            <option value="">Sem categoria</option>
+                            <option value="">
+                              {tx.type === "income" ? "Outras receitas" : "Outras despesas"}
+                            </option>
                           )}
                           {(tx.type === "expense" ? expenseCategories : incomeCategories).map((c) => (
                             <option key={c.id} value={c.id}>{c.name}</option>

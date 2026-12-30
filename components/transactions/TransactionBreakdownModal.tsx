@@ -14,6 +14,7 @@ import {
   formatCurrencyTyping,
   formatDateBR,
 } from "@/lib/format";
+import { fallbackCategoryId } from "@/lib/import-categories";
 import { parseBreakdownInstallment } from "@/lib/import-parse";
 import type {
   ActionState,
@@ -91,6 +92,9 @@ export function TransactionBreakdownModal({
         ? Math.round((deductionsTotal / (tx.amount_cents + deductionsTotal)) * 100)
         : 0;
   const expenseCategories = categories.filter((c) => c.kind === "expense");
+  const fallbackExpenseId = fallbackCategoryId(categories, "expense") ?? "";
+  const selectedCategoryId = categoryId || fallbackExpenseId;
+  const selectedCategory = expenseCategories.find((c) => c.id === selectedCategoryId);
   const editingItem = items.find((item) => item.id === editingId) ?? null;
   const editingChild = Boolean(editingItem?.installment_parent_id);
   const detectedInstallment = editingChild ? null : parseBreakdownInstallment(description);
@@ -103,7 +107,7 @@ export function TransactionBreakdownModal({
     setKind(item.kind);
     setDescription(item.description);
     setAmount(formatCentsPlain(item.amount_cents));
-    setCategoryId(item.category_id ?? "");
+    setCategoryId(item.category_id ?? fallbackExpenseId);
     setFrequency(item.frequency);
   }
 
@@ -363,26 +367,25 @@ export function TransactionBreakdownModal({
                     aria-hidden
                     className="pointer-events-none absolute left-3 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full"
                     style={{
-                      background:
-                        expenseCategories.find((c) => c.id === categoryId)?.color ?? "#cbd5e1",
+                      background: selectedCategory?.color ?? "#cbd5e1",
                     }}
                   />
                   <select
                     id="breakdown-category"
                     name="category_id"
-                    value={categoryId}
+                    value={selectedCategoryId}
                     onChange={(e) => setCategoryId(e.target.value)}
                     className="input pl-7"
                     style={
-                      expenseCategories.find((c) => c.id === categoryId)?.color
+                      selectedCategory?.color
                         ? {
-                            borderColor: expenseCategories.find((c) => c.id === categoryId)!.color,
-                            backgroundColor: `${expenseCategories.find((c) => c.id === categoryId)!.color}14`,
+                            borderColor: selectedCategory.color,
+                            backgroundColor: `${selectedCategory.color}14`,
                           }
                         : undefined
                     }
                   >
-                    <option value="">Sem categoria</option>
+                    {!fallbackExpenseId && <option value="">Outras despesas</option>}
                     {expenseCategories.map((c) => (
                       <option key={c.id} value={c.id}>{c.name}</option>
                     ))}

@@ -141,7 +141,15 @@ INSERT INTO transactions
   (user_id, type, amount_cents, description, date, account_id, category_id,
    exclude_from_balance, ignore_for_history, breakdown_item_id)
 SELECT b.user_id, 'expense', b.amount_cents, b.description, t.date, t.account_id,
-  CASE WHEN c.kind = 'expense' THEN b.category_id ELSE NULL END,
+  COALESCE(
+    CASE WHEN c.kind = 'expense' THEN b.category_id END,
+    (
+      SELECT fc.id FROM categories fc
+      WHERE fc.user_id = b.user_id AND fc.kind = 'expense'
+        AND lower(fc.name) = 'outras despesas'
+      LIMIT 1
+    )
+  ),
   true, true, b.id
 FROM transaction_breakdown_items b
 JOIN transactions t ON t.id = b.transaction_id AND t.type = 'income'
@@ -182,14 +190,15 @@ INSERT INTO categories (user_id, name, kind, color)
 SELECT u.id, 'Mercado', 'expense', '#eab308' FROM users u
 ON CONFLICT DO NOTHING;
 
--- Lançamentos sem categoria passam a usar "Outras receitas"/"Outras despesas".
+-- Categorias de fallback garantidas para todos os usuários.
 INSERT INTO categories (user_id, name, kind, color)
-SELECT DISTINCT t.user_id,
-  CASE WHEN t.type = 'income' THEN 'Outras receitas' ELSE 'Outras despesas' END,
-  t.type,
-  CASE WHEN t.type = 'income' THEN '#84cc16' ELSE '#94a3b8' END
-FROM transactions t
-WHERE t.type IN ('income', 'expense') AND t.category_id IS NULL
+SELECT u.id, f.name, f.kind, f.color
+FROM users u
+CROSS JOIN (
+  VALUES
+    ('Outras receitas', 'income', '#84cc16'),
+    ('Outras despesas', 'expense', '#94a3b8')
+) AS f(name, kind, color)
 ON CONFLICT DO NOTHING;
 
 UPDATE transactions t

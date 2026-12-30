@@ -339,16 +339,20 @@ export async function saveBreakdownItemAction(
       ? "annual"
       : "monthly";
 
-  if (kind === "deduction" && categoryId) {
-    const categoryRows = await sql`
-      SELECT id FROM categories
-      WHERE id = ${categoryId} AND user_id = ${user.id} AND kind = 'expense'
-      LIMIT 1`;
-    if (categoryRows.length === 0) return fail("Categoria de desconto inválida.");
+  if (kind === "deduction") {
+    if (categoryId) {
+      const categoryRows = await sql`
+        SELECT id FROM categories
+        WHERE id = ${categoryId} AND user_id = ${user.id} AND kind = 'expense'
+        LIMIT 1`;
+      if (categoryRows.length === 0) return fail("Categoria de desconto inválida.");
+    } else {
+      categoryId = await ensureFallbackCategory(user.id, "expense");
+    }
   } else {
     categoryId = "";
   }
-  const categoryValue = kind === "deduction" && categoryId ? categoryId : null;
+  const categoryValue = kind === "deduction" ? categoryId : null;
 
   if (id) {
     const existingRows = await sql`
